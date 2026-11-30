@@ -20,10 +20,10 @@ describe("uang kecil sales", () => {
   beforeEach(() => createExpense.mockClear());
 
   it("cukup keperluan dan nominal; sistem mengisi kas Walk In, beban operasional, dan nama sales", async () => {
-    await createQuickExpense({ purpose: "Ongkos kirim", amount: 5000 });
+    await createQuickExpense({ purpose: "Koli", amount: 5000 });
     expect(createExpense).toHaveBeenCalledWith(expect.objectContaining({
       tipeId: "W", rekeningId: "cash-w", coaId: "6-1001", categoryCode: "operational_expense",
-      vendorName: "Rina", description: "Uang kecil: Ongkos kirim", amount: 5000, paymentMethod: "Cash"
+      vendorName: "Rina", description: "Uang kecil: Koli", amount: 5000, paymentMethod: "Cash"
     }));
     // Tidak memaksa status disetujui: alur persetujuan pengeluaran tetap berlaku untuk sales.
     expect(createExpense.mock.calls[0][0]).not.toHaveProperty("approvalStatus");
@@ -31,8 +31,8 @@ describe("uang kecil sales", () => {
 
   it("menolak keperluan di luar daftar, nominal kosong, dan nominal terlalu besar", async () => {
     await expect(createQuickExpense({ purpose: "Liburan", amount: 5000 })).rejects.toThrow(/keperluan/);
-    await expect(createQuickExpense({ purpose: "Parkir", amount: 0 })).rejects.toThrow(/nominal/);
-    await expect(createQuickExpense({ purpose: "Parkir", amount: 50_000_000 })).rejects.toThrow(/maksimal/);
+    await expect(createQuickExpense({ purpose: "Ojek", amount: 0 })).rejects.toThrow(/nominal/);
+    await expect(createQuickExpense({ purpose: "Ojek", amount: 50_000_000 })).rejects.toThrow(/maksimal/);
     expect(createExpense).not.toHaveBeenCalled();
   });
 

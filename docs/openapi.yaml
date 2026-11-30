@@ -3528,7 +3528,7 @@ paths:
           description: Server CCTV menolak atau tidak terjangkau
   /api/expenses/quick:
     post:
-      summary: Uang kecil dari sales di lapangan (ongkos kirim, parkir, dll). Cukup keperluan dan nominal; tanggal, kas, dan akun diisi sistem. Butuh izin pengeluaran.quick.
+      summary: Uang kecil dari sales di lapangan (koli, ojek, gudang, lain-lain). Cukup keperluan dan nominal; tanggal, kas, dan akun diisi sistem. Butuh izin pengeluaran.quick.
       requestBody:
         required: true
         content:
@@ -3539,7 +3539,7 @@ paths:
               properties:
                 purpose:
                   type: string
-                  enum: ["Ongkos kirim", "Parkir", "Bensin / transport", "Makan & minum", "Fotokopi / cetak", "Lain-lain"]
+                  enum: ["Koli", "Ojek", "Gudang", "Lain-lain"]
                 amount:
                   type: number
                   maximum: 1000000

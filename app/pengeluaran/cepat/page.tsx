@@ -14,7 +14,7 @@ export default async function UangKecilPage() {
     <AppShell>
       <div className="mx-auto mb-5 max-w-md">
         <h2 className="aj-page-title text-2xl font-bold">Uang Kecil</h2>
-        <p className="mt-1 text-sm text-slate-600">Ongkos kirim, parkir, bensin, dan pengeluaran kecil lain di lapangan.</p>
+        <p className="mt-1 text-sm text-slate-600">Koli, ojek, gudang, dan pengeluaran kecil lain di lapangan.</p>
       </div>
       <QuickExpenseForm recent={recent} />
     </AppShell>

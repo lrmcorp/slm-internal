@@ -61,7 +61,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "inventory.stock.view", "inventory.opname", "inventory.transfer",
     // Sales meminta barang dari gudang.
     "gudang.request.create",
-    // Uang kecil di lapangan (ongkos kirim, parkir, dll): keperluan + nominal saja.
+    // Uang kecil di lapangan (koli, ojek, gudang, lain-lain): keperluan + nominal saja.
     "pengeluaran.quick"
   ],
   FINANCE: [

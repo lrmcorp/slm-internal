@@ -1,10 +1,8 @@
 /** Pilihan keperluan "Uang Kecil" untuk sales di lapangan. Dipakai form dan server. */
 export const QUICK_EXPENSE_PURPOSES = [
-  "Ongkos kirim",
-  "Parkir",
-  "Bensin / transport",
-  "Makan & minum",
-  "Fotokopi / cetak",
+  "Koli",
+  "Ojek",
+  "Gudang",
   "Lain-lain"
 ] as const;
 
