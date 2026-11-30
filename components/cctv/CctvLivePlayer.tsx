@@ -14,6 +14,8 @@ interface CameraCellProps {
   autoPlay?: boolean;
   onExpand?: () => void;
   isFocused?: boolean;
+  /** Tampilan ringkas (dashboard): tanpa lokasi dan label jenis stream di kepala sel. */
+  compact?: boolean;
 }
 
 export function CameraCell({
@@ -21,6 +23,7 @@ export function CameraCell({
   autoPlay = true,
   onExpand,
   isFocused = false,
+  compact = false,
 }: CameraCellProps) {
   const [isPlaying, setIsPlaying] = useState<boolean>(autoPlay);
   const [isMuted, setIsMuted] = useState<boolean>(true);
@@ -361,9 +364,11 @@ export function CameraCell({
           <span className="font-bold text-slate-800 truncate" title={camera.name}>
             {camera.name}
           </span>
-          <span className="hidden xl:inline-block text-[10px] text-slate-400 truncate">
-            {camera.location || "Meja Packing"}
-          </span>
+          {!compact && (
+            <span className="hidden xl:inline-block text-[10px] text-slate-400 truncate">
+              {camera.location || "Meja Packing"}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
@@ -383,9 +388,11 @@ export function CameraCell({
             </span>
           )}
 
-          <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
-            {camera.streamType?.toUpperCase() || "HLS"}
-          </span>
+          {!compact && (
+            <span className="rounded bg-white border border-slate-200 px-1.5 py-0.5 font-mono text-[9px] text-slate-400">
+              {camera.streamType?.toUpperCase() || "HLS"}
+            </span>
+          )}
         </div>
       </div>
 
@@ -492,7 +499,7 @@ export function CameraCell({
           <button
             type="button"
             onClick={togglePlay}
-            className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition shadow-2xs"
+            className="flex h-10 w-10 lg:h-7 lg:w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-700 hover:bg-slate-100 transition shadow-2xs"
             title={isPlaying ? "Jeda Feed" : "Putar Feed"}
           >
             {isPlaying ? (
@@ -510,7 +517,7 @@ export function CameraCell({
           <button
             type="button"
             onClick={toggleMute}
-            className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition shadow-2xs"
+            className="flex h-10 w-10 lg:h-7 lg:w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition shadow-2xs"
             title={isMuted ? "Aktifkan Audio" : "Senyapkan"}
           >
             {isMuted ? (
@@ -532,7 +539,7 @@ export function CameraCell({
             type="button"
             onClick={takeSnapshot}
             disabled={!isPlaying || connectionStatus !== "live"}
-            className="flex h-7 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs disabled:opacity-40"
+            className="flex h-10 lg:h-7 items-center gap-1 rounded border border-slate-200 bg-white px-2 text-[10px] font-semibold text-slate-700 hover:bg-slate-100 transition shadow-2xs disabled:opacity-40"
             title="Ambil Cuplikan Foto"
           >
             <svg className="w-3 h-3 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -547,7 +554,7 @@ export function CameraCell({
             <button
               type="button"
               onClick={onExpand}
-              className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition shadow-2xs"
+              className="flex h-10 w-10 lg:h-7 lg:w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition shadow-2xs"
               title={isFocused ? "Kembali ke Grid" : "Fokus Kamera Ini"}
             >
               <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -560,7 +567,7 @@ export function CameraCell({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="flex h-7 w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition shadow-2xs"
+            className="flex h-10 w-10 lg:h-7 lg:w-7 items-center justify-center rounded border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 transition shadow-2xs"
             title="Layar Penuh"
           >
             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">

@@ -225,7 +225,7 @@ export function CctvDashboardWidget({
       {showLive && liveStreams.length > 0 && (
         <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
           {liveStreams.map((camera) => (
-            <CameraCell key={camera.id} camera={camera} autoPlay={true} />
+            <CameraCell key={camera.id} camera={camera} autoPlay={true} compact />
           ))}
         </div>
       )}
@@ -241,10 +241,11 @@ export function CctvDashboardWidget({
         </div>
       )}
 
-      <dl className="mt-3 grid grid-cols-4 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/70">
+      <h4 className="mt-4 text-xs font-bold text-slate-600">Hari ini</h4>
+      <dl className="mt-1.5 grid grid-cols-2 divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/70 sm:grid-cols-4 sm:divide-x [&>div:nth-child(-n+2)]:border-b [&>div:nth-child(-n+2)]:border-slate-200 sm:[&>div:nth-child(-n+2)]:border-b-0 [&>div:nth-child(odd)]:border-r [&>div:nth-child(odd)]:border-slate-200 sm:[&>div:nth-child(odd)]:border-r-0">
         {stats.map((stat) => (
           <div key={stat.label} className="flex flex-col justify-between px-2.5 py-2.5 sm:px-3">
-            <dt className="text-[11px] font-semibold leading-tight text-slate-500">{stat.label} hari ini</dt>
+            <dt className="text-[11px] font-semibold leading-tight text-slate-500">{stat.label}</dt>
             <dd className={`text-xl font-black tabular-nums ${stat.tone}`}>
               {stat.value}
               {stat.note && <span className="ml-1.5 text-[11px] font-semibold text-rose-600">{stat.note}</span>}
@@ -260,20 +261,20 @@ export function CctvDashboardWidget({
         </div>
 
         {recentItems.length > 0 ? (
-          <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-3 lg:overflow-visible xl:grid-cols-6">
+          <div className="-mx-4 flex snap-x gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0 lg:grid lg:grid-cols-3 lg:overflow-visible">
             {recentItems.map((item) => {
               const photo = item.screenshotPhotoUrl || item.evidenceUrl;
               const sale = item.salesRecord;
               const packed = item.status === "packed";
               return (
-                <div key={item.id} className={`flex w-60 shrink-0 snap-start items-center gap-2.5 rounded-xl border p-2 lg:w-auto ${packed ? "border-slate-200 bg-slate-50/60" : "border-amber-200 bg-amber-50/60"}`}>
+                <div key={item.id} className={`relative flex min-h-16 w-64 shrink-0 snap-start items-center gap-2.5 rounded-xl border p-2 lg:w-auto ${packed ? "border-slate-200 bg-slate-50/60" : "border-amber-200 bg-amber-50/60"}`}>
                   {photo ? (
                     <CctvImageModal
                       imageUrl={photo}
                       title={`Paket: #${item.invoiceNumber || "CCTV"}`}
                       subtitle={`${item.cameraName || "Meja Packing"} • ${formatJakartaDateTime(item.createdAt)}`}
                       trigger={
-                        <div className="h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-200">
+                        <div className="relative z-10 h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-200">
                           <CctvThumbnail src={photo} alt="Foto label" className="h-full w-full object-cover" fallbackSize="h-11 w-11" iconSize="w-5 h-5" />
                         </div>
                       }
@@ -287,7 +288,7 @@ export function CctvDashboardWidget({
                   )}
                   <div className="min-w-0 flex-1">
                     {sale ? (
-                      <Link href={`/penjualan/${sale.id}`} className="block truncate font-mono text-xs font-bold text-brand-700 hover:underline">
+                      <Link href={`/penjualan/${sale.id}`} className="block truncate font-mono text-xs font-bold text-brand-700 after:absolute after:inset-0 after:rounded-xl hover:underline">
                         {sale.transactionNumber || item.invoiceNumber || sale.id}
                       </Link>
                     ) : (
