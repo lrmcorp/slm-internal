@@ -65,7 +65,7 @@ describe("DEEP ADVERSARIAL & NO-AI-SLOP VERIFICATION: CCTV DASHBOARD & REPORTS",
 
       const hasEmoji = (text: string) => /[\uD83C-\uDBFF\uDC00-\uDFFF]/.test(text) || /[\u2600-\u27BF]/.test(text);
       expect(hasEmoji(html)).toBe(false);
-      expect(html).toContain("Belum ada paket yang dipacking hari ini");
+      expect(html).toContain("Belum ada label yang terbaca kamera");
       // Tampilan ringkas: tanpa paragraf penjelasan panjang di bawah status kosong.
       expect(html).toMatch(/kamera online|Belum ada kamera/);
     });
@@ -105,7 +105,7 @@ describe("DEEP ADVERSARIAL & NO-AI-SLOP VERIFICATION: CCTV DASHBOARD & REPORTS",
       expect(html).toBeDefined();
       expect(html).toContain("CCTV Meja Packing");
       expect(html).toContain("0"); // totalPacked fallback to 0
-      expect(html).toContain("Belum ada paket yang dipacking hari ini");
+      expect(html).toContain("Belum ada label yang terbaca kamera");
     });
 
     it("handles recentPacked items with completely null and undefined values", () => {
@@ -133,7 +133,7 @@ describe("DEEP ADVERSARIAL & NO-AI-SLOP VERIFICATION: CCTV DASHBOARD & REPORTS",
 
       expect(html).toContain("—"); // Invoice fallback
       expect(html).toContain("Customer Umum"); // Customer fallback
-      expect(html).toContain("Meja 1"); // Camera fallback
+      expect(html).toContain("Selesai dipacking"); // Status paket dari riwayat packing
       expect(html).toContain("<svg"); // Fallback icon instead of image
     });
 

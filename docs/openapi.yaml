@@ -3550,6 +3550,16 @@ paths:
           description: Keperluan atau nominal tidak valid
         "403":
           description: Tidak punya akses Uang Kecil
+  /api/cctv/dashboard:
+    get:
+      summary: Ringkasan CCTV dashboard Owner (status kamera, angka hari ini, paket terakhir). Dipanggil widget tiap 20 detik.
+      responses:
+        "200":
+          description: Ringkasan terkini
+        "403":
+          description: Bukan Owner
+        "404":
+          description: CCTV tidak aktif
   /api/cctv/announcements/result:
     post:
       summary: Server CCTV melaporkan hasil pemutaran pengumuman (mis. laporan pesanan 12.30/15.00); Owner mendapat push notification. Token sama dengan /api/cctv/events.

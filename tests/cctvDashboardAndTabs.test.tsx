@@ -28,7 +28,7 @@ describe("CCTV Dashboard Widget & Multi-Tab Report Integration", () => {
 
       expect(html).toContain("CCTV Meja Packing");
       expect(html).toMatch(/kamera online|Belum ada kamera/);
-      expect(html).toContain("Belum ada paket yang dipacking hari ini");
+      expect(html).toContain("Belum ada label yang terbaca kamera");
       expect(html).not.toContain("Perlu ditinjau");
     });
 
@@ -65,7 +65,7 @@ describe("CCTV Dashboard Widget & Multi-Tab Report Integration", () => {
       expect(html).toContain("45"); // Total detections
       expect(html).toContain("2"); // Total anomalies
       expect(html).toContain("Perlu ditinjau");
-      expect(html).toContain("Online");
+      expect(html).toContain("1/1 kamera online");
       expect(html).toContain("INV-2026-999");
       expect(html).toContain("Toko Grosir Mandiri");
       expect(html).toContain("Meja Packing Utama");

@@ -462,7 +462,7 @@ export async function getCctvDashboardSummary() {
   const todayPackingCond = getPackingDateCondition(todayRange);
   const todayActivityCond = getActivityDateCondition(todayRange);
 
-  const [totalPackedToday, totalDetectionsToday, totalAnomaliesToday, recentPacked, liveSystem, capturedToday] =
+  const [totalPackedToday, totalDetectionsToday, totalAnomaliesToday, recentPacked, liveSystem, capturedToday, recentCaptured] =
     await Promise.all([
       prisma.cctvDetectionLog.count({
         where: {
@@ -507,6 +507,17 @@ export async function getCctvDashboardSummary() {
         where: { eventType: "invoice_captured", matchStatus: "matched", AND: [todayActivityCond] },
         orderBy: [{ firstSeenAt: "desc" }, { createdAt: "desc" }],
         take: 200,
+        include: {
+          salesRecord: {
+            select: { id: true, transactionNumber: true, customerName: true, total: true, doPackingStatus: true },
+          },
+        },
+      }).catch(() => []),
+      // Label terbaru yang terbaca kamera (tanpa batas hari), untuk daftar "Paket terakhir" yang selalu terkini.
+      prisma.cctvDetectionLog.findMany({
+        where: { eventType: "invoice_captured", matchStatus: "matched" },
+        orderBy: [{ firstSeenAt: "desc" }, { createdAt: "desc" }],
+        take: 20,
         include: {
           salesRecord: {
             select: { id: true, transactionNumber: true, customerName: true, total: true, doPackingStatus: true },
@@ -565,6 +576,44 @@ export async function getCctvDashboardSummary() {
       : null,
   }));
 
+  // Paket terakhir: gabungan label terbaca dan packing selesai, satu baris per nota, terbaru dulu.
+  type ActivityRow = { item: (typeof recentCaptured)[number] | (typeof recentPacked)[number]; at: Date; packed: boolean };
+  const activityByKey = new Map<string, ActivityRow>();
+  for (const item of [...recentCaptured, ...recentPacked]) {
+    const at = new Date((item.eventType === "packing_completed" ? item.packingCompletedAt : item.firstSeenAt) || item.createdAt);
+    const sale = item.salesRecord as { doPackingStatus?: string | null } | null;
+    const packed = item.eventType === "packing_completed" || sale?.doPackingStatus === "sudah";
+    const key = item.salesRecordId || item.invoiceNumber || item.id;
+    const current = activityByKey.get(key);
+    if (!current || at > current.at) activityByKey.set(key, { item, at, packed: packed || Boolean(current?.packed) });
+    else if (packed) current.packed = true;
+  }
+  const recentActivity = Array.from(activityByKey.values())
+    .sort((a, b) => b.at.getTime() - a.at.getTime())
+    .slice(0, 6)
+    .map(({ item, at, packed }) => ({
+      id: item.id,
+      invoiceNumber: item.invoiceNumber,
+      customerName: item.customerName,
+      cameraName: item.cameraName,
+      screenshotPhotoUrl:
+        sanitizeCctvEvidenceUrl(item.screenshotPhotoUrl) ||
+        sanitizeCctvEvidenceUrl(item.evidenceUrl) ||
+        (item.cctvLabelId ? `/api/cctv/evidence?labelId=${item.cctvLabelId}` : null),
+      evidenceUrl: sanitizeCctvEvidenceUrl(item.evidenceUrl) || null,
+      createdAt: at.toISOString(),
+      packingCompletedAt: null,
+      status: packed ? ("packed" as const) : ("label_read" as const),
+      salesRecord: item.salesRecord
+        ? {
+            id: item.salesRecord.id,
+            transactionNumber: item.salesRecord.transactionNumber,
+            customerName: item.salesRecord.customerName,
+            total: item.salesRecord.total != null ? Number(item.salesRecord.total) : 0,
+          }
+        : null,
+    }));
+
   return {
     today: {
       totalPacked: totalPackedToday,
@@ -574,7 +623,9 @@ export async function getCctvDashboardSummary() {
     },
     recentPacked: serializedRecentPacked,
     recentInProgress: serializedInProgress,
+    recentActivity,
     liveSystem,
+    updatedAt: new Date().toISOString(),
   };
 }
 

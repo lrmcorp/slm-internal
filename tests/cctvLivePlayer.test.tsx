@@ -158,12 +158,12 @@ describe("CCTV Live Streaming Player & Dashboard Integration", () => {
       );
 
       expect(html).toContain("CCTV Meja Packing");
-      // Live player tertutup sampai tombol Tonton live ditekan (dashboard tidak panjang di HP).
-      expect(html).toContain("Tonton live");
+      // Live semua kamera langsung jalan saat dashboard dibuka; bisa disembunyikan.
+      expect(html).toContain("Sembunyikan live");
       expect(html).not.toContain("Grid 3 Kamera");
       expect(html).toContain("Dipacking");
       expect(html).toContain("Deteksi");
-      expect(html).toContain("Belum ada paket yang dipacking hari ini");
+      expect(html).toContain("Belum ada label yang terbaca kamera");
     });
   });
 });
