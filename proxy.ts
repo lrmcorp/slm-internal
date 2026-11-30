@@ -18,6 +18,7 @@ const PROTECTED: Array<{ path: string; permission: Parameters<typeof can>[1] | P
   { path: "/penjualan", permission: "penjualan.create" },
   { path: "/kas-bank", permission: "cashbank.manage" },
   { path: "/pengeluaran/input", permission: "pengeluaran.create" },
+  { path: "/pengeluaran/cepat", permission: "pengeluaran.quick" },
   { path: "/pengeluaran", permission: "pengeluaran.view" },
   { path: "/barang", permission: "stock.view" },
   { path: "/stok-barang", permission: "stock.view" },

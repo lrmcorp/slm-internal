@@ -2,7 +2,7 @@ export const ROLES = ["OWNER", "SUPERVISOR", "ADMIN", "FINANCE", "MANAGER", "DEL
 export type Role = (typeof ROLES)[number];
 
 export const ALL_PERMISSIONS = [
-  "dashboard.view", "penjualan.create", "pengeluaran.view", "pengeluaran.create", "stock.create", "stock.view",
+  "dashboard.view", "penjualan.create", "pengeluaran.view", "pengeluaran.create", "pengeluaran.quick", "stock.create", "stock.view",
   "penjualan.manage", "pengeluaran.manage", "stock.manage", "stock.adjust",
   "reports.view", "reports.finance_view", "settings.view", "settings.tipe.manage", "settings.rekening.manage",
   "settings.coa.manage", "settings.whatsapp.manage", "settings.profit.manage", "settings.erp_sync.manage", "users.manage", "approval.view", "approval.approve",
@@ -60,7 +60,9 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "tempo.view_due",
     "inventory.stock.view", "inventory.opname", "inventory.transfer",
     // Sales meminta barang dari gudang.
-    "gudang.request.create"
+    "gudang.request.create",
+    // Uang kecil di lapangan (ongkos kirim, parkir, dll): keperluan + nominal saja.
+    "pengeluaran.quick"
   ],
   FINANCE: [
     "pengeluaran.view", "pengeluaran.create", "tempo.view", "tempo.mark_paid",

@@ -24,6 +24,7 @@ describe("global navigation", () => {
       ["/penjualan", "Riwayat Penjualan"],
       ["/penjualan/draft", "Draft Penjualan"],
       ["/delivery-orders", "Delivery Order (DO)"],
+      ["/pengeluaran/cepat", "Uang Kecil"],
       ["/tempo", "Tempo & Piutang"],
       ["/inventory", "Stok Gudang & Toko"],
       ["/inventory/permintaan-gudang", "Terjual dari Gudang"],

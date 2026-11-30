@@ -6,7 +6,9 @@ import {
   listRekeningAccounts,
 } from "@/lib/business/masterData";
 import { requirePermission } from "@/lib/auth/requirePermission";
-import { getCurrentUser } from "@/lib/auth/session";
+import { getCurrentRole, getCurrentUser } from "@/lib/auth/session";
+import { can } from "@/lib/auth/roles";
+import Link from "next/link";
 import { erpSalesTypeCodes } from "@/lib/api/sales";
 import { getSalesRecord } from "@/lib/sales/store";
 import { saleForCopy } from "@/lib/sales/copy";
@@ -31,9 +33,16 @@ export default async function InputPenjualanPage({
   return (
     <AppShell>
       <div className="mb-7">
-        <p className="mb-2 text-xs font-bold uppercase tracking-[0.13em] text-brand-600">
-          Transaksi
-        </p>
+        <div className="flex items-start justify-between gap-3">
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.13em] text-brand-600">
+            Transaksi
+          </p>
+          {can(await getCurrentRole(), "pengeluaran.quick") && (
+            <Link href="/pengeluaran/cepat" className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-800 hover:bg-slate-50">
+              Uang kecil
+            </Link>
+          )}
+        </div>
         <h2 className="aj-page-title text-3xl font-bold">Input Penjualan</h2>
         <p className="mt-2 text-sm text-slate-600">
           {copiedSale

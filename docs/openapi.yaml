@@ -3526,6 +3526,30 @@ paths:
           description: Bukan Owner
         "502":
           description: Server CCTV menolak atau tidak terjangkau
+  /api/expenses/quick:
+    post:
+      summary: Uang kecil dari sales di lapangan (ongkos kirim, parkir, dll). Cukup keperluan dan nominal; tanggal, kas, dan akun diisi sistem. Butuh izin pengeluaran.quick.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [purpose, amount]
+              properties:
+                purpose:
+                  type: string
+                  enum: ["Ongkos kirim", "Parkir", "Bensin / transport", "Makan & minum", "Fotokopi / cetak", "Lain-lain"]
+                amount:
+                  type: number
+                  maximum: 1000000
+      responses:
+        "201":
+          description: Tersimpan (menunggu persetujuan bila persetujuan pengeluaran aktif)
+        "400":
+          description: Keperluan atau nominal tidak valid
+        "403":
+          description: Tidak punya akses Uang Kecil
   /api/cctv/announcements/result:
     post:
       summary: Server CCTV melaporkan hasil pemutaran pengumuman (mis. laporan pesanan 12.30/15.00); Owner mendapat push notification. Token sama dengan /api/cctv/events.
