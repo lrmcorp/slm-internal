@@ -115,6 +115,12 @@ type Props = {
   copiedSale?: Sale;
   /** true: barang & barang baru memakai Master Barang SLM, bukan ERP. */
   localCatalog?: boolean;
+  /** Beberapa nota sekaligus (tab): kunci simpanan lokal per tab supaya draf tab lain tidak tertimpa. */
+  storageKey?: string;
+  /** Mode beberapa nota: setelah difinalkan atau disimpan sebagai draft, halaman tidak pindah; tab yang menangani. */
+  onSaved?: (result: { id: string; transactionNumber?: string; customerName: string; isDraft: boolean }) => void;
+  /** Mode beberapa nota: nama customer untuk judul tab. */
+  onCustomerNameChange?: (name: string) => void;
 };
 type CreatedSale = {
   id: string;
@@ -188,7 +194,13 @@ export function PenjualanForm({
   sale,
   copiedSale,
   localCatalog = false,
+  storageKey = draftKey,
+  onSaved,
+  onCustomerNameChange,
 }: Props) {
+  const formRef = useRef<HTMLFormElement | null>(null);
+  // Cari elemen di dalam form ini saja: di mode beberapa nota, form lain (tab tersembunyi) punya id yang sama.
+  const inForm = <T extends Element = HTMLElement>(selector: string) => formRef.current?.querySelector<T>(selector) ?? null;
   const brand = useBrand();
   const router = useRouter();
   const isEdit = Boolean(sale);
@@ -378,6 +390,13 @@ export function PenjualanForm({
   const tipeId = watch("tipeId");
   const rekeningId = watch("rekeningId");
   const customerName = watch("customerName");
+  const onCustomerNameChangeRef = useRef(onCustomerNameChange);
+  useEffect(() => {
+    onCustomerNameChangeRef.current = onCustomerNameChange;
+  }, [onCustomerNameChange]);
+  useEffect(() => {
+    onCustomerNameChangeRef.current?.(String(customerName ?? ""));
+  }, [customerName]);
   const dueDate = watch("dueDate");
   const transactionAt = watch("transactionAt");
   const deliveryAt = watch("deliveryAt");
@@ -644,7 +663,7 @@ export function PenjualanForm({
     const sig = JSON.stringify({ ...payload, clientRequestId: undefined });
     if (sig === autosaveSigRef.current) return;
     // Cadangan di HP ini sampai draft pertama berhasil tersimpan di server.
-    if (!isEdit && !autosaveIdRef.current) localStorage.setItem(draftKey, JSON.stringify(data));
+    if (!isEdit && !autosaveIdRef.current) localStorage.setItem(storageKey, JSON.stringify(data));
     const run = (async () => {
       setAutosaveStatus({ state: "saving" });
       try {
@@ -658,7 +677,7 @@ export function PenjualanForm({
         const result = await response.json().catch(() => null);
         if (!response.ok || !result?.success) throw new Error(result?.message || "Gagal");
         if (!id && result.data?.id) autosaveIdRef.current = String(result.data.id);
-        if (!isEdit) localStorage.removeItem(draftKey);
+        if (!isEdit) localStorage.removeItem(storageKey);
         autosaveSigRef.current = sig;
         setAutosaveStatus({ state: "saved", at: new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" }) });
       } catch {
@@ -718,8 +737,7 @@ export function PenjualanForm({
     });
     window.setTimeout(
       () =>
-        document
-          .getElementById(`sale-item-${newIndex}`)
+        inForm(`#sale-item-${newIndex}`)
           ?.scrollIntoView({ behavior: "smooth", block: "center" }),
       0,
     );
@@ -899,7 +917,7 @@ export function PenjualanForm({
   useEffect(() => {
     // Salinan tidak ditimpa draf lama yang tersimpan di HP.
     if (isEdit || isCopy) return;
-    const saved = localStorage.getItem(draftKey);
+    const saved = localStorage.getItem(storageKey);
     if (saved) {
       try {
         const draft = JSON.parse(saved) as PenjualanInput;
@@ -910,10 +928,10 @@ export function PenjualanForm({
           message: "Draf yang belum terkirim telah dipulihkan.",
         });
       } catch {
-        localStorage.removeItem(draftKey);
+        localStorage.removeItem(storageKey);
       }
     }
-  }, [isCopy, isEdit, reset]);
+  }, [isCopy, isEdit, reset, storageKey]);
 
   useEffect(() => {
     const tipe = activeTipes.find((t) => t.id === tipeId) ?? activeTipes[0];
@@ -1010,7 +1028,7 @@ export function PenjualanForm({
       // Nama kosong otomatis jadi "Walk In"; pada salinan nama customer harus diisi sendiri.
       if (isCopy && !String(getValues("customerName") ?? "").trim()) {
         setError("customerName", { type: "manual", message: "Isi nama customer untuk transaksi salinan ini." });
-        const field = document.querySelector<HTMLInputElement>('input[name="customerName"]');
+        const field = inForm<HTMLInputElement>('input[name="customerName"]');
         field?.scrollIntoView({ behavior: "smooth", block: "center" });
         field?.focus({ preventScroll: true });
         return;
@@ -1075,7 +1093,7 @@ export function PenjualanForm({
           });
           return;
         }
-        if (!isEdit && !isDraft) localStorage.setItem(draftKey, JSON.stringify(data));
+        if (!isEdit && !isDraft) localStorage.setItem(storageKey, JSON.stringify(data));
         autosaveBlockedRef.current = false;
         setNotice({
           type: "error",
@@ -1102,7 +1120,7 @@ export function PenjualanForm({
         setTimeout(() => router.push(isDraft ? "/penjualan/draft" : "/penjualan"), 700);
         return;
       }
-      localStorage.removeItem(draftKey);
+      localStorage.removeItem(storageKey);
       // Form dikosongkan untuk transaksi berikutnya: simpan otomatis mulai dari draft baru.
       autosaveIdRef.current = null;
       autosaveSigRef.current = "";
@@ -1114,6 +1132,10 @@ export function PenjualanForm({
           type: "success",
           message: "Draft penjualan berhasil disimpan. Stok gudang belum dipotong.",
         });
+        if (onSaved) {
+          onSaved({ id: String(result.data?.id ?? ""), transactionNumber: result.data?.transactionNumber, customerName: String(data.customerName || ""), isDraft: true });
+          return;
+        }
         setTimeout(() => router.push("/penjualan/draft"), 800);
         return;
       }
@@ -1134,9 +1156,14 @@ export function PenjualanForm({
           erpReference: result.data.erpReference,
           paymentMethod: result.data.paymentMethod || data.paymentMethod,
         });
-        setTimeout(() => {
-          router.push(`/penjualan/${encodeURIComponent(createdId)}/invoice?created=1`);
-        }, 600);
+        if (onSaved) {
+          // Mode beberapa nota: tab ini menampilkan tautan nota; tab lain tetap terbuka.
+          onSaved({ id: createdId, transactionNumber: result.data.transactionNumber, customerName: String(data.customerName || ""), isDraft: false });
+        } else {
+          setTimeout(() => {
+            router.push(`/penjualan/${encodeURIComponent(createdId)}/invoice?created=1`);
+          }, 600);
+        }
       }
       const defaultRek =
         cashWalkInRekening ??
@@ -1244,15 +1271,15 @@ export function PenjualanForm({
     const firstKey = Object.keys(fieldErrors)[0];
     if (firstKey) {
       const el =
-        document.querySelector(`[name="${firstKey}"]`) ||
-        document.getElementById(firstKey) ||
-        document.getElementById("sale-item-0");
+        inForm(`[name="${firstKey}"]`) ||
+        inForm(`[id="${firstKey}"]`) ||
+        inForm("#sale-item-0");
       el?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
   };
 
   return (
-    <form onSubmit={handleSubmit(submit, onInvalid)} className="space-y-5">
+    <form ref={formRef} onSubmit={handleSubmit(submit, onInvalid)} className="space-y-5">
       {isCopy && copiedSale && (
         <div className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900">
           <p className="font-bold">Salinan dari transaksi {copiedSale.customerName}</p>
@@ -1835,8 +1862,7 @@ export function PenjualanForm({
                                   type: "manual",
                                   message: `${option.product.code} sudah ada di baris ${existingRow + 1}. Tambahkan qty di baris itu.`,
                                 });
-                                document
-                                  .getElementById(`sale-item-${existingRow}`)
+                                inForm(`#sale-item-${existingRow}`)
                                   ?.scrollIntoView({ behavior: "smooth", block: "center" });
                                 return;
                               }

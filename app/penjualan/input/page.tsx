@@ -1,6 +1,6 @@
 import { AppShell } from "@/components/layout/AppShell";
 import { isLocalInventory } from "@/lib/inventory/config";
-import { PenjualanForm } from "@/components/forms/PenjualanForm";
+import { MultiPenjualanForm } from "@/components/forms/MultiPenjualanForm";
 import {
   listBookkeepingTypes,
   listRekeningAccounts,
@@ -50,7 +50,7 @@ export default async function InputPenjualanPage({
             : "Masukkan transaksi penjualan dan barang yang dijual."}
         </p>
       </div>
-      <PenjualanForm
+      <MultiPenjualanForm
         tipes={tipes}
         rekenings={rekenings}
         allowTestTransaction={user.role === "OWNER"}
