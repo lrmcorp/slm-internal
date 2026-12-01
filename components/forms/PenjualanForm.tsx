@@ -735,12 +735,12 @@ export function PenjualanForm({
       unitPrice: 0,
       discount: 0,
     });
-    window.setTimeout(
-      () =>
-        inForm(`#sale-item-${newIndex}`)
-          ?.scrollIntoView({ behavior: "smooth", block: "center" }),
-      0,
-    );
+    window.setTimeout(() => {
+      const row = inForm(`#sale-item-${newIndex}`);
+      row?.scrollIntoView({ behavior: "smooth", block: "center" });
+      // Langsung siap mengetik kode/nama barang di baris baru.
+      row?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus({ preventScroll: true });
+    }, 0);
   };
 
   const refreshProducts = useCallback(async () => {
@@ -1626,7 +1626,7 @@ export function PenjualanForm({
             </div>
           </section>
           <section className="aj-surface overflow-visible">
-            <div className="sticky top-2 z-10 flex items-center justify-between border-b border-neutral-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-6">
+            <div className="sticky top-[4.75rem] z-10 flex items-center justify-between border-b border-neutral-200 bg-white/95 lg:top-2 px-5 py-4 backdrop-blur sm:px-6">
               <div>
                 <h2 className="text-base font-bold tracking-tight">Barang</h2>
                 <p className="mt-0.5 text-xs text-neutral-500">
@@ -2110,6 +2110,17 @@ export function PenjualanForm({
                   </div>
                 );
               })}
+            </div>
+            {/* Tambah barang di bawah baris terakhir: tidak perlu menggulir ke atas setelah mengisi barang. */}
+            <div className="border-t border-neutral-200 px-5 py-3 sm:px-6">
+              <button
+                type="button"
+                onClick={addItem}
+                disabled={productState.status !== "ready"}
+                className="flex min-h-12 w-full items-center justify-center rounded-lg border-2 border-dashed border-neutral-500 bg-white text-sm font-semibold text-neutral-800 hover:border-brand-700 hover:bg-brand-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                + Tambah barang
+              </button>
             </div>
             {errors.items?.root?.message && (
               <p className="px-5 py-3 text-sm text-red-600">
