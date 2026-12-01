@@ -52,6 +52,8 @@ export function realtimeSupported(): boolean {
 /** Browser ini bisa memutar H.265 (HEVC) lewat MSE, mis. Safari atau Chrome dengan dukungan perangkat. */
 export function hevcSupported(): boolean {
   const Ctor = mediaSourceCtor();
+  // iPhone (hanya ManagedMediaSource): H.265 dari DVR tampil hijau/rusak di MSE; pakai varian H.264.
+  if (typeof window !== "undefined" && !window.MediaSource && Ctor) return false;
   try {
     return Boolean(Ctor?.isTypeSupported('video/mp4; codecs="hvc1.1.6.L153.B0"'));
   } catch {

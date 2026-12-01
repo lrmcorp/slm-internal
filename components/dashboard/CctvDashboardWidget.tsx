@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { formatJakartaDateTime } from "@/lib/date/jakarta";
 import { CctvImageModal } from "@/components/cctv/CctvImageModal";
@@ -221,14 +221,8 @@ export function CctvDashboardWidget({
         </div>
       </div>
 
-      {/* Live semua kamera, langsung jalan saat dashboard dibuka. Berhenti sendiri saat tab tidak dilihat. */}
-      {showLive && liveStreams.length > 0 && (
-        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {liveStreams.map((camera) => (
-            <CameraCell key={camera.id} camera={camera} autoPlay={true} compact />
-          ))}
-        </div>
-      )}
+      {/* Live: satu kamera per slide (geser atau pilih nama). Hanya slide yang terlihat yang memutar video. */}
+      {showLive && liveStreams.length > 0 && <CameraSlides streams={liveStreams} />}
       {!showLive && cameras.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {cameras.map((camera) => (
@@ -309,5 +303,63 @@ export function CctvDashboardWidget({
         )}
       </div>
     </section>
+  );
+}
+
+/** Kamera sebagai slide: tab nama di atas, geser ke samping di HP; di layar lebar dua kamera berdampingan. */
+function CameraSlides({ streams }: { streams: CctvCameraStream[] }) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const [current, setCurrent] = useState(0);
+
+  const onScroll = () => {
+    const track = trackRef.current;
+    if (!track) return;
+    const slide = track.firstElementChild as HTMLElement | null;
+    const width = slide ? slide.getBoundingClientRect().width : track.clientWidth;
+    if (width > 0) setCurrent(Math.min(streams.length - 1, Math.round(track.scrollLeft / width)));
+  };
+
+  const goTo = (index: number) => {
+    const track = trackRef.current;
+    const slide = track?.children[index] as HTMLElement | undefined;
+    if (track && slide) track.scrollTo({ left: slide.offsetLeft - track.offsetLeft, behavior: "smooth" });
+    setCurrent(index);
+  };
+
+  return (
+    <div className="mt-3">
+      <div role="tablist" aria-label="Pilih kamera" className="flex gap-1.5 overflow-x-auto pb-2">
+        {streams.map((camera, index) => (
+          <button
+            key={camera.id}
+            type="button"
+            role="tab"
+            aria-selected={index === current}
+            onClick={() => goTo(index)}
+            className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border px-3 text-xs font-semibold ${
+              index === current ? "border-brand-700 bg-brand-700 text-white" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <span className={`h-2 w-2 rounded-full ${camera.isOnline ? "bg-emerald-500" : "bg-slate-400"}`} aria-hidden />
+            {camera.name}
+            <span className="sr-only">{camera.isOnline ? "online" : "offline"}</span>
+          </button>
+        ))}
+      </div>
+      <div
+        ref={trackRef}
+        onScroll={onScroll}
+        className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-4 sm:mx-0 sm:px-0"
+      >
+        {streams.map((camera) => (
+          <div key={camera.id} className="w-full shrink-0 snap-center lg:w-[calc(50%-0.375rem)]">
+            <CameraCell camera={camera} autoPlay={true} compact minimal />
+          </div>
+        ))}
+      </div>
+      {streams.length > 1 && (
+        <p className="mt-1.5 text-center text-[11px] text-slate-500 lg:hidden">Geser untuk kamera lain · {current + 1}/{streams.length}</p>
+      )}
+    </div>
   );
 }

@@ -1626,7 +1626,7 @@ export function PenjualanForm({
             </div>
           </section>
           <section className="aj-surface overflow-visible">
-            <div className="sticky top-[4.75rem] z-10 flex items-center justify-between border-b border-neutral-200 bg-white/95 lg:top-2 px-5 py-4 backdrop-blur sm:px-6">
+            <div className="sticky top-2 z-10 flex items-center justify-between border-b border-neutral-200 bg-white/95 px-5 py-4 backdrop-blur sm:px-6">
               <div>
                 <h2 className="text-base font-bold tracking-tight">Barang</h2>
                 <p className="mt-0.5 text-xs text-neutral-500">

@@ -16,6 +16,8 @@ interface CameraCellProps {
   isFocused?: boolean;
   /** Tampilan ringkas (dashboard): tanpa lokasi dan label jenis stream di kepala sel. */
   compact?: boolean;
+  /** Slide dashboard: hanya video, dengan nama, status, dan tombol layar penuh di atas gambar. */
+  minimal?: boolean;
 }
 
 export function CameraCell({
@@ -24,6 +26,7 @@ export function CameraCell({
   onExpand,
   isFocused = false,
   compact = false,
+  minimal = false,
 }: CameraCellProps) {
   const [isPlaying, setIsPlaying] = useState<boolean>(autoPlay);
   const [isMuted, setIsMuted] = useState<boolean>(true);
@@ -292,6 +295,12 @@ export function CameraCell({
 
   const toggleFullscreen = async () => {
     if (!cellRef.current) return;
+    // iPhone tidak mendukung layar penuh untuk elemen selain video.
+    const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+    if (typeof cellRef.current.requestFullscreen !== "function" && video?.webkitEnterFullscreen) {
+      video.webkitEnterFullscreen();
+      return;
+    }
     try {
       if (!document.fullscreenElement) {
         await cellRef.current.requestFullscreen();
@@ -354,7 +363,7 @@ export function CameraCell({
       }`}
     >
       {/* Header Sel Kamera */}
-      <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs">
+      <div className={`${minimal ? "hidden" : "flex"} items-center justify-between border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-xs`}>
         <div className="flex items-center gap-2 min-w-0">
           <span
             className={`h-2 w-2 rounded-full shrink-0 ${
@@ -439,7 +448,7 @@ export function CameraCell({
           <div className="absolute inset-0 bg-slate-950">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={`${camera.posterUrl}${camera.posterUrl?.includes("?") ? "&" : "?"}t=${posterTick}`} alt={`Foto terakhir ${camera.name}`} className="h-full w-full object-contain" />
-            <span className="absolute left-2 top-2 inline-flex items-center gap-1.5 rounded-md bg-black/65 px-2 py-1 text-[11px] font-semibold text-white">
+            <span className={`${minimal ? "hidden" : "inline-flex"} absolute left-2 top-2 items-center gap-1.5 rounded-md bg-black/65 px-2 py-1 text-[11px] font-semibold text-white`}>
               <span className="h-1.5 w-1.5 rounded-full bg-amber-400 animate-pulse" />
               Menyambungkan live…
             </span>
@@ -490,10 +499,29 @@ export function CameraCell({
             <span>Foto tersimpan</span>
           </div>
         )}
+        {minimal && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2 bg-gradient-to-b from-black/60 to-transparent p-2">
+            <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-xs font-semibold text-white">
+              <span className={`h-2 w-2 shrink-0 rounded-full ${connectionStatus === "live" ? "bg-emerald-400" : connectionStatus === "connecting" ? "bg-amber-400" : "bg-slate-300"}`} />
+              <span className="truncate">{camera.name}</span>
+              <span className="text-white/80">{connectionStatus === "live" ? "Live" : connectionStatus === "connecting" ? "Menyambung" : "Offline"}</span>
+            </span>
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={`Layar penuh ${camera.name}`}
+              className="pointer-events-auto inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-black/50 text-white hover:bg-black/70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
+            >
+              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden>
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+              </svg>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Toolbar Kontrol Bawah Sel */}
-      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-slate-600">
+      <div className={`${minimal ? "hidden" : "flex"} items-center justify-between border-t border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-slate-600`}>
         <div className="flex items-center gap-1.5">
           {/* Tombol Play/Pause */}
           <button

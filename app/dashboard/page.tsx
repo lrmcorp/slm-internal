@@ -30,6 +30,7 @@ import { CctvDashboardWidget } from "@/components/dashboard/CctvDashboardWidget"
 import { getCctvDashboardSummary } from "@/lib/cctv/store";
 import { getConfiguredCameraStreams } from "@/lib/cctv/streams";
 import { CctvAnnouncePanel } from "@/components/cctv/CctvAnnouncePanel";
+import { DashboardJumpBar } from "@/components/dashboard/DashboardJumpBar";
 import { listSpeakers } from "@/lib/cctv/speakers";
 
 export const dynamic = "force-dynamic";
@@ -205,9 +206,18 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
         </div>
         {can(access, "penjualan.create") && <Link href="/penjualan/input"><Button>+ Input Penjualan</Button></Link>}
       </div>
+      <DashboardJumpBar
+        links={[
+          operationalProfit && { href: "#ringkasan", label: "Ringkasan" },
+          cctvSummary && { href: "#cctv", label: "CCTV" },
+          { href: "#grafik", label: "Grafik" },
+          { href: "#aktivitas", label: "Aktivitas" },
+          speakers && speakers.length > 0 && { href: "#pengumuman", label: "Pengumuman" },
+        ].filter((link): link is { href: string; label: string } => Boolean(link))}
+      />
       {dataSourceNotice && <p className="mt-5 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900">{dataSourceNotice}</p>}
       {operationalProfit && (
-        <section className="mt-7" aria-labelledby="ringkasan-heading">
+        <section id="ringkasan" className="mt-7 scroll-mt-20" aria-labelledby="ringkasan-heading">
           <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
             <h3 id="ringkasan-heading" className="text-lg font-bold tracking-tight">Ringkasan penjualan</h3>
             <div className="flex flex-wrap gap-4 text-sm font-semibold">
@@ -270,10 +280,12 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
       )}
 
       {cctvSummary && (
+        <div id="cctv" className="scroll-mt-20">
         <CctvDashboardWidget
           summary={cctvSummary}
           cameraStreams={isOwner ? getConfiguredCameraStreams(cctvSummary.liveSystem?.cameras) : []}
         />
+        </div>
       )}
 
       <ResponsiveFilterPanel
@@ -291,11 +303,11 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
         <label className="text-sm font-medium text-slate-700">Rekening / bank<Select name="rekening" defaultValue={valueOf(params, "rekening") || ""} className="mt-1"><option value="">Semua</option>{rekenings.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
       </ResponsiveFilterPanel>
 
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(300px,.9fr)]">
+      <div id="grafik" className="mt-5 grid scroll-mt-36 gap-5 lg:scroll-mt-20 xl:grid-cols-[minmax(0,1.6fr)_minmax(300px,.9fr)]">
         <PerformanceChart data={performance} />
         <PaymentBreakdownChart key={`${paymentPeriod.mode}:${paymentPeriod.from}:${paymentPeriod.to}`} data={paymentBreakdown} filters={{ from: paymentPeriod.from, to: paymentPeriod.to }} period={paymentPeriod} preservedParams={preservedDashboardParams(params)} />
       </div>
-      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,.85fr)]">
+      <div id="aktivitas" className="mt-5 grid scroll-mt-36 gap-5 lg:scroll-mt-20 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,.85fr)]">
         <section className="aj-surface overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-100 px-5 py-4 sm:px-6">
             <div><p className="text-xs font-bold uppercase tracking-[0.13em] text-brand-600">Aktivitas</p><h2 className="mt-1 text-lg font-bold tracking-tight">Aktivitas terbaru</h2></div>
@@ -328,7 +340,7 @@ export default async function DashboardPage({ searchParams }: { searchParams?: P
       </div>
 
       {speakers && speakers.length > 0 && (
-        <div className="mt-5">
+        <div id="pengumuman" className="mt-5 scroll-mt-20">
           <CctvAnnouncePanel speakers={speakers} />
         </div>
       )}
