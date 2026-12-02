@@ -130,6 +130,17 @@ export function relativeTime(value: Date | string, now = Date.now()): string {
   return formatJakartaDateTime(value);
 }
 
+const jakartaClock = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+const jakartaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" });
+
+/** Jam WIB plus keterangan relatif, mis. "14.47 · 6 jam lalu"; kemarin dan sebelumnya pakai tanggal. */
+export function packageTime(value: Date | string, now = Date.now()): string {
+  const at = new Date(value);
+  if (jakartaDay.format(at) !== jakartaDay.format(new Date(now))) return formatJakartaDateTime(value);
+  const relative = relativeTime(value, now);
+  return relative === "baru saja" ? `${jakartaClock.format(at)} · baru saja` : `${jakartaClock.format(at)} WIB · ${relative}`;
+}
+
 export function CctvDashboardWidget({
   summary: initialSummary,
   cameraStreams,
@@ -291,7 +302,7 @@ export function CctvDashboardWidget({
                     <p className="truncate text-[11px] text-slate-600">{sale?.customerName || item.customerName || "Customer Umum"}</p>
                     <p className="truncate text-[10px] text-slate-500">
                       <span className={`mr-1 font-bold ${packed ? "text-brand-700" : "text-amber-700"}`}>{packed ? "Selesai dipacking" : "Label terbaca"} ·</span>
-                      {relativeTime(item.createdAt, now)}
+                      {packageTime(item.createdAt, now)}
                     </p>
                   </div>
                 </div>

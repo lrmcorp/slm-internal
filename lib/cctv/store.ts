@@ -534,6 +534,12 @@ export async function getCctvDashboardSummary() {
     inProgressSeen.add(key);
     return true;
   });
+  // Nota yang labelnya terbaca kamera hari ini dan DO-nya sudah dipacking. Kamera sekarang hanya mengirim
+  // "label terbaca"; event packing_completed lama tetap dihitung bila ada.
+  const packedTodayKeys = new Set<string>();
+  for (const item of capturedToday) {
+    if (item.salesRecord?.doPackingStatus === "sudah") packedTodayKeys.add(item.salesRecordId || item.invoiceNumber || item.id);
+  }
   const serializedInProgress = inProgress.slice(0, 5).map((item) => ({
     id: item.id,
     invoiceNumber: item.invoiceNumber,
@@ -616,7 +622,7 @@ export async function getCctvDashboardSummary() {
 
   return {
     today: {
-      totalPacked: totalPackedToday,
+      totalPacked: Math.max(totalPackedToday, packedTodayKeys.size),
       totalDetections: totalDetectionsToday,
       totalAnomalies: totalAnomaliesToday,
       totalInProgress: inProgress.length,
