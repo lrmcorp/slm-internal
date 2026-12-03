@@ -13,7 +13,7 @@ describe("PaymentBreakdownChart", () => {
     }} filters={{ from: "2026-07-01", to: "2026-07-31" }} />);
 
     expect(html).toContain("PEMBAYARAN");
-    expect(html).toContain("Cash &amp; transfer");
+    expect(html).toContain("Cash, transfer &amp; tempo");
     expect(html).toContain("Cash");
     expect(html).toContain("TF: BCA Operasional - BCA");
     expect(html).toContain("Rp 13.408 jt");

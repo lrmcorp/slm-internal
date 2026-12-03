@@ -82,6 +82,8 @@ export type PaymentBreakdown = {
   total: number;
   cash: PaymentBreakdownEntry;
   transfers: PaymentBreakdownEntry[];
+  /** Penjualan Tempo pada periode: sisa yang belum dibayar saat nota dibuat (total dikurangi DP). Bukan uang masuk. */
+  tempo?: { value: number; count: number };
 };
 
 export type ProfitDetailItem = {
@@ -498,6 +500,9 @@ export function buildPaymentBreakdown(
 
   const totalPembayaranSemua = totalTunai + Array.from(totalTransferPerRekening.values()).reduce((total, baris) => total + baris.value, 0);
 
+  const penjualanTempo = daftarPenjualan.filter((penjualan) => penjualan.approvalStatus === "approved" && penjualan.paymentMethod === "Tempo");
+  const nilaiTempo = penjualanTempo.reduce((total, penjualan) => total + Math.max(0, (Number(penjualan.total) || 0) - (Number(penjualan.initialPaymentAmount) || 0)), 0);
+
   return {
     total: totalPembayaranSemua,
     cash: {
@@ -515,7 +520,8 @@ export function buildPaymentBreakdown(
         rekeningId: baris.rekeningId,
         paymentMethod: "TF" as const
       }))
-      .sort((a, b) => b.value - a.value)
+      .sort((a, b) => b.value - a.value),
+    tempo: { value: nilaiTempo, count: penjualanTempo.length }
   };
 }
 
