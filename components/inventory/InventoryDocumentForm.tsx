@@ -166,7 +166,11 @@ export function InventoryDocumentForm({ mode, locations, products, initialLocati
     return null;
   }
 
-  function requestSubmit() {
+  // Tombol simpan atas (transfer) atau bawah: pesan error tampil di dekat tombol yang ditekan.
+  const [errorAt, setErrorAt] = useState<"top" | "bottom">("bottom");
+
+  function requestSubmit(from: "top" | "bottom" = "bottom") {
+    setErrorAt(from);
     const problem = validate();
     setError(problem);
     if (problem) return;
@@ -236,6 +240,16 @@ export function InventoryDocumentForm({ mode, locations, products, initialLocati
   return (
     // Pesan error lama hilang begitu pengguna mengubah isian.
     <div className="aj-surface space-y-5 p-4 sm:p-5" onChange={() => error && setError(null)}>
+      {mode === "transfer" && (
+        // Simpan juga dari atas: daftar barang transfer bisa panjang, tidak perlu menggulir ke bawah.
+        <div className="-mx-4 -mt-4 space-y-2 border-b border-slate-200 bg-slate-50 px-4 py-3 sm:-mx-5 sm:-mt-5 sm:rounded-t-xl sm:px-5">
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-sm text-slate-700"><b className="tabular-nums">{rows.length}</b> barang</p>
+            <Button type="button" className="min-h-11 px-5" onClick={() => requestSubmit("top")} disabled={submitting}>{submitting ? "Menyimpan..." : SUBMIT_LABEL[mode]}</Button>
+          </div>
+          {error && errorAt === "top" && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+        </div>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <label className="space-y-1 text-sm font-semibold text-slate-700">
           <span>{mode === "transfer" ? "Dari (asal)" : "Gudang / Toko"}</span>
@@ -420,9 +434,9 @@ export function InventoryDocumentForm({ mode, locations, products, initialLocati
         <textarea className={fieldClass} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
       </label>
 
-      {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
+      {error && (mode !== "transfer" || errorAt === "bottom") && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
       <div className="flex justify-end">
-        <Button type="button" className="min-h-11 px-5" onClick={requestSubmit} disabled={submitting}>{submitting ? "Menyimpan..." : SUBMIT_LABEL[mode]}</Button>
+        <Button type="button" className="min-h-11 px-5" onClick={() => requestSubmit("bottom")} disabled={submitting}>{submitting ? "Menyimpan..." : SUBMIT_LABEL[mode]}</Button>
       </div>
 
       <ConfirmationModal
