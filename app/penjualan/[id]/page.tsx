@@ -58,7 +58,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const sale = await getSalesRecordForUser(id, user);
   if (!sale || !(await canOpenSaleInHistory(user, sale))) notFound();
-  const [allRekenings, deliveryOrderRow, cctvDetection, salesAccounting] = await Promise.all([
+  const [allRekenings, deliveryOrderRow, cctvDetection, salesAccounting, preOrderTempo] = await Promise.all([
     listAllRekeningAccounts(),
     prisma.deliveryOrder.findUnique({
       where: { salesRecordId: sale.id },
@@ -98,7 +98,8 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           orderBy: { returnDate: "desc" }
         }
       }
-    }).catch(() => null)
+    }).catch(() => null),
+    sale.isPreOrder ? prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { id: true, status: true, remainingAmount: true } }).catch(() => null) : Promise.resolve(null)
   ]);
   const rekeningLabel = salesRekeningLabel(sale, allRekenings);
   const canManage = can(role, "penjualan.manage");
@@ -224,18 +225,35 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
             </h3>
             <div className="grid gap-4 sm:grid-cols-2">
               <Info label="Tipe Penjualan" value={sale.tipeNameSnapshot ? `${sale.tipeNameSnapshot} (${sale.tipeCodeSnapshot || sale.tipeId})` : (sale.tipeCodeSnapshot || sale.tipeId || "—")} />
-              <Info label="Metode Pembayaran" value={sale.paymentMethod} />
+              <Info label="Metode Pembayaran" value={sale.isPreOrder ? "PO (DP, pelunasan saat barang diambil)" : sale.paymentMethod} />
               <Info label="Rekening Digunakan" value={rekeningLabel} />
               <Info label="Total Penjualan" value={rupiah(sale.total)} strong />
               {sale.paymentMethod === "Tempo" && (
                 <>
                   <Info label="Pembayaran Awal / DP" value={rupiah(sale.initialPaymentAmount || 0)} strong />
-                  <Info label="Sisa Tempo" value={rupiah(Math.max(0, sale.total - (sale.initialPaymentAmount || 0)))} strong />
-                  {sale.dueDate && <Info label="Jatuh Tempo" value={formatJakartaDateTime(sale.dueDate)} />}
+                  <Info label={sale.isPreOrder ? "Sisa saat ambil" : "Sisa Tempo"} value={rupiah(preOrderTempo ? Number(preOrderTempo.remainingAmount) : Math.max(0, sale.total - (sale.initialPaymentAmount || 0)))} strong />
+                  {sale.dueDate && <Info label={sale.isPreOrder ? "Tanggal ambil" : "Jatuh Tempo"} value={formatJakartaDateTime(sale.dueDate)} />}
                   {sale.initialPaymentRekeningNameSnapshot && <Info label="Rekening DP" value={sale.initialPaymentRekeningNameSnapshot} />}
                 </>
               )}
             </div>
+            {sale.isPreOrder && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+                {sale.dpProofUrl ? (
+                  <a href={sale.dpProofUrl} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800 hover:bg-slate-50">Lihat bukti DP</a>
+                ) : (
+                  <span className="text-sm text-amber-800">Bukti DP belum diunggah.</span>
+                )}
+                {preOrderTempo && !["paid", "cancelled", "written_off"].includes(preOrderTempo.status) && (
+                  can(role, "tempo.mark_paid") ? (
+                    <Link href={`/tempo/${preOrderTempo.id}`} className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">Lunasi sisa PO</Link>
+                  ) : (
+                    <span className="text-sm text-slate-600">Pelunasan saat barang diambil dicatat oleh Finance/Owner.</span>
+                  )
+                )}
+                {preOrderTempo?.status === "paid" && <span className="text-sm font-semibold text-brand-800">PO sudah lunas.</span>}
+              </div>
+            )}
             {sale.notes && (
               <div className="mt-4 pt-3 border-t border-slate-100">
                 <Info label="Catatan Transaksi" value={sale.notes} />

@@ -20,6 +20,7 @@ import { listErpPaginated } from "@/lib/api/pagination";
 import type { ManualSalesProduct } from "@/lib/types/sales";
 import { releaseSaleStock, stockReleaseErrorFrom } from "@/lib/api/stockReleases";
 import { isLocalInventory, DEFAULT_UNIT } from "@/lib/inventory/config";
+import { preOrderProblem } from "@/lib/sales/preOrder";
 import { buildSplitPayment } from "@/lib/sales/splitPayment";
 import { createProduct as createInventoryProduct } from "@/lib/inventory/service";
 import { markRequestedFromSale } from "@/lib/inventory/productApproval";
@@ -840,6 +841,8 @@ export async function createSale(input: PenjualanInput): Promise<ApiResponse<unk
     }
 
     const total = input.items.reduce((sum, item) => sum + (item.quantity * item.unitPrice - (item.discount || 0)), 0);
+    const preOrderError = preOrderProblem(input, total);
+    if (preOrderError) return failure(preOrderError, "VALIDATION_ERROR");
     const user = await getCurrentUser();
     const tipe = await findTipe(input.tipeId);
     // Draft boleh belum lengkap; pembagian Split divalidasi saat disimpan final.

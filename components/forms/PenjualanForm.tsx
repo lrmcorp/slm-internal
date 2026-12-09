@@ -34,6 +34,7 @@ import { EXTERNAL_ERP_NAME } from "@/lib/appBrand";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { useRouter } from "next/navigation";
 import { jakartaDateTimeLocalValue, jakartaTimestampFromLocal } from "@/lib/date/jakarta";
+import { preOrderMinimumDp } from "@/lib/sales/preOrder";
 
 const draftKey = "aneka-jaya-draft-penjualan";
 const rupiah = (value: number) =>
@@ -347,6 +348,8 @@ export function PenjualanForm({
       initialPaymentRekeningId: sale?.initialPaymentRekeningId || "",
       initialPaymentRekeningNameSnapshot: sale?.initialPaymentRekeningNameSnapshot || "",
       initialPaymentNotes: sale?.initialPaymentNotes,
+      isPreOrder: sale?.isPreOrder === true,
+      dpProofUrl: sale?.dpProofUrl || "",
       transferAccount: sale?.transferAccount,
       notes: sale?.notes,
       items: source?.items?.length
@@ -385,6 +388,10 @@ export function PenjualanForm({
   const values = watch("items");
   const paymentMethod = watch("paymentMethod");
   const initialPaymentAmount = watch("initialPaymentAmount") || 0;
+  const isPreOrder = watch("isPreOrder") === true;
+  const dpProofUrl = watch("dpProofUrl") || "";
+  const [dpUploading, setDpUploading] = useState(false);
+  const [dpUploadError, setDpUploadError] = useState<string | null>(null);
   const initialPaymentMethod = watch("initialPaymentMethod");
   const initialPaymentRekeningId = watch("initialPaymentRekeningId");
   const tipeId = watch("tipeId");
@@ -566,9 +573,19 @@ export function PenjualanForm({
       reasons.push("Pembayaran Transfer (TF): Rekening bank penerima belum dipilih.");
     }
 
+    if (paymentMethod === "Tempo" && isPreOrder) {
+      const minimumDp = preOrderMinimumDp(total);
+      if (initialPaymentAmount < minimumDp) {
+        reasons.push(`PO: DP minimal 50% dari total (${rupiah(minimumDp)}).`);
+      }
+      if (!dpProofUrl) {
+        reasons.push("PO: Upload bukti bayar DP.");
+      }
+    }
+
     if (paymentMethod === "Tempo") {
       if (!dueDate || Number.isNaN(Date.parse(dueDate))) {
-        reasons.push("Pembayaran Tempo: Tanggal jatuh tempo wajib diisi.");
+        reasons.push(isPreOrder ? "PO: Tanggal ambil barang wajib diisi." : "Pembayaran Tempo: Tanggal jatuh tempo wajib diisi.");
       }
       if (!customerName || customerName.trim().toLowerCase() === "walk in") {
         reasons.push("Pembayaran Tempo: Nama customer wajib diisi (tidak boleh 'Walk In').");
@@ -609,6 +626,8 @@ export function PenjualanForm({
     initialPaymentAmount,
     initialPaymentMethod,
     initialPaymentRekeningId,
+    isPreOrder,
+    dpProofUrl,
     localCatalog,
     masterDataReady,
     paymentMethod,
@@ -986,6 +1005,7 @@ export function PenjualanForm({
 
   useEffect(() => {
     if (paymentMethod !== "Tempo") {
+      setValue("isPreOrder", false);
       setValue("initialPaymentAmount", 0);
       setValue("initialPaymentMethod", undefined);
       setValue("initialPaymentRekeningId", "");
@@ -1455,23 +1475,38 @@ export function PenjualanForm({
                 <p className="mb-1 text-sm font-medium text-slate-700">
                   Status Pembayaran
                 </p>
+                <input type="hidden" {...register("paymentMethod")} />
                 <div className="inline-flex flex-wrap border border-neutral-300 bg-white">
-                  {["Cash", "TF", "Split", "Tempo", "Other"].map((method, i) => (
-                    <label
-                      key={method}
-                      className={`cursor-pointer${i > 0 ? " border-l border-neutral-300" : ""}`}
-                    >
-                      <input
-                        className="peer sr-only"
-                        type="radio"
-                        value={method}
-                        {...register("paymentMethod")}
-                      />
-                      <span className="block min-w-24 px-5 py-2 text-center text-sm font-semibold text-neutral-600 peer-checked:bg-brand-600 peer-checked:text-white">
-                        {method}
-                      </span>
-                    </label>
-                  ))}
+                  {(["Cash", "TF", "Split", "Tempo", "PO", "Other"] as const).map((method, i) => {
+                    // PO = Tempo dengan DP minimal 50% dan bukti bayar; sisa dilunasi saat barang diambil.
+                    const checked = method === "PO" ? paymentMethod === "Tempo" && isPreOrder : method === "Tempo" ? paymentMethod === "Tempo" && !isPreOrder : paymentMethod === method;
+                    return (
+                      <label
+                        key={method}
+                        className={`cursor-pointer${i > 0 ? " border-l border-neutral-300" : ""}`}
+                      >
+                        <input
+                          className="peer sr-only"
+                          type="radio"
+                          name="paymentMethodChoice"
+                          value={method}
+                          checked={checked}
+                          onChange={() => {
+                            const opts = { shouldDirty: true, shouldValidate: true };
+                            setValue("paymentMethod", method === "PO" ? "Tempo" : method, opts);
+                            setValue("isPreOrder", method === "PO", opts);
+                            if (method === "PO" && !getValues("dueDate")) {
+                              const pickup = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+                              setValue("dueDate", new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(pickup), opts);
+                            }
+                          }}
+                        />
+                        <span className="block min-w-24 px-5 py-2 text-center text-sm font-semibold text-neutral-600 peer-checked:bg-brand-600 peer-checked:text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-brand-700">
+                          {method}
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
                 {errors.paymentMethod?.message && (
                   <span className="mt-1 block text-xs text-red-600">
@@ -1534,7 +1569,7 @@ export function PenjualanForm({
               )}
               {paymentMethod === "Tempo" && (
                 <Field
-                  label="Tanggal Jatuh Tempo"
+                  label={isPreOrder ? "Tanggal ambil barang (pelunasan)" : "Tanggal Jatuh Tempo"}
                   error={errors.dueDate?.message}
                 >
                   <Input type="date" {...register("dueDate")} />
@@ -1542,7 +1577,14 @@ export function PenjualanForm({
               )}
               {paymentMethod === "Tempo" && (
                 <div className="rounded-lg border border-brand-100 bg-brand-50/40 p-4 sm:col-span-2 lg:col-span-4">
-                  <div className="mb-4"><p className="text-sm font-bold text-slate-900">Pembayaran awal / DP</p><p className="mt-1 text-xs text-slate-600">Opsional. Sisa pembayaran otomatis dicatat sebagai piutang Tempo.</p></div>
+                  <div className="mb-4">
+                    <p className="text-sm font-bold text-slate-900">{isPreOrder ? "DP PO" : "Pembayaran awal / DP"}</p>
+                    <p className="mt-1 text-xs text-slate-600">
+                      {isPreOrder
+                        ? `Wajib, minimal 50% dari total (${rupiah(preOrderMinimumDp(total))}), dengan bukti bayar. Sisa dilunasi saat barang diambil.`
+                        : "Opsional. Sisa pembayaran otomatis dicatat sebagai piutang Tempo."}
+                    </p>
+                  </div>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <Field label="Nominal DP" error={errors.initialPaymentAmount?.message}>
                       <MoneyInput value={initialPaymentAmount} onValueChange={(value) => setValue("initialPaymentAmount", value, { shouldDirty: true, shouldValidate: true })} placeholder="0" />
@@ -1579,8 +1621,48 @@ export function PenjualanForm({
                         <Input {...register("initialPaymentNotes")} placeholder="Opsional" />
                       </Field>
                     )}
+                    {isPreOrder && (
+                      <div className="sm:col-span-2 lg:col-span-4">
+                        <label className="block text-sm font-medium text-slate-700" htmlFor="po-dp-proof">Bukti bayar DP</label>
+                        <input
+                          id="po-dp-proof"
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          className="mt-1 block w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border file:border-slate-300 file:bg-white file:px-4 file:font-semibold file:text-slate-800"
+                          disabled={dpUploading}
+                          onChange={async (event) => {
+                            const file = event.target.files?.[0];
+                            if (!file) return;
+                            setDpUploadError(null);
+                            setDpUploading(true);
+                            try {
+                              const body = new FormData();
+                              body.append("file", file);
+                              const res = await fetch("/api/upload", { method: "POST", body });
+                              const json = await res.json().catch(() => null) as { success?: boolean; message?: string; data?: { url?: string } } | null;
+                              if (!res.ok || !json?.success || !json.data?.url) {
+                                setDpUploadError(json?.message || "Bukti bayar gagal diunggah. Coba lagi.");
+                                return;
+                              }
+                              setValue("dpProofUrl", json.data.url, { shouldDirty: true, shouldValidate: true });
+                            } finally {
+                              setDpUploading(false);
+                              event.target.value = "";
+                            }
+                          }}
+                        />
+                        <p className="mt-1 text-xs text-slate-600" aria-live="polite">
+                          {dpUploading
+                            ? "Mengunggah bukti bayar..."
+                            : dpProofUrl
+                              ? <>Bukti bayar terunggah · <a href={dpProofUrl} target="_blank" rel="noreferrer" className="font-semibold text-brand-800 underline">Lihat</a> · pilih file lain untuk mengganti</>
+                              : "Foto atau PDF bukti transfer/terima DP. Maks. 5 MB."}
+                        </p>
+                        {dpUploadError && <p role="alert" className="mt-1 text-xs font-semibold text-red-700">{dpUploadError}</p>}
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-4 grid grid-cols-3 gap-3 border-t border-brand-100 pt-3 text-sm"><div><p className="text-xs text-slate-500">Total</p><b>{rupiah(total)}</b></div><div><p className="text-xs text-slate-500">Dibayar sekarang</p><b className="text-brand-700">{rupiah(initialPaymentAmount)}</b></div><div><p className="text-xs text-slate-500">Sisa Tempo</p><b className="text-amber-700">{rupiah(Math.max(0, total - initialPaymentAmount))}</b></div></div>
+                  <div className="mt-4 grid grid-cols-3 gap-3 border-t border-brand-100 pt-3 text-sm"><div><p className="text-xs text-slate-500">Total</p><b>{rupiah(total)}</b></div><div><p className="text-xs text-slate-500">Dibayar sekarang</p><b className="text-brand-700">{rupiah(initialPaymentAmount)}</b></div><div><p className="text-xs text-slate-500">{isPreOrder ? "Sisa saat ambil" : "Sisa Tempo"}</p><b className="text-amber-700">{rupiah(Math.max(0, total - initialPaymentAmount))}</b></div></div>
                 </div>
               )}
               <div className={showExtra || errors.deliveryAt ? "contents" : "hidden"}>

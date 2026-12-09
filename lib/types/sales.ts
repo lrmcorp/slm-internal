@@ -45,6 +45,9 @@ export type Sale = {
   initialPaymentRekeningId?: string;
   initialPaymentRekeningNameSnapshot?: string;
   initialPaymentNotes?: string;
+  /** PO: DP minimal 50% + bukti bayar; sisa dilunasi saat barang diambil. */
+  isPreOrder?: boolean;
+  dpProofUrl?: string;
   transferAccount?: string;
   approvalStatus?: "draft" | "pending_approval" | "approved" | "rejected" | "cancelled";
   createdByUserId?: string;

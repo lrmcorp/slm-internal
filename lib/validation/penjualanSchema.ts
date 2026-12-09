@@ -41,6 +41,8 @@ export const penjualanSchema = z.object({
   initialPaymentRekeningId: z.string().trim().max(150).optional(),
   initialPaymentRekeningNameSnapshot: z.string().trim().max(150).optional(),
   initialPaymentNotes: z.string().trim().max(1000).optional(),
+  isPreOrder: z.boolean().optional(),
+  dpProofUrl: z.string().trim().max(500).refine((value) => !value || value.startsWith("/") || /^https?:\/\//i.test(value), "Tautan bukti DP tidak valid").optional(),
   transferAccount: z.string().trim().max(150).optional(),
   notes: z.string().trim().max(1000).optional(),
   isTestTransaction: z.boolean().optional(),

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db/prisma";
 
 export type TempoSaleSummary = {
   transactionNumber: string | null;
+  isPreOrder: boolean;
   /** Waktu nota dibuat (jam transaksi bila ada, kalau tidak tanggal penjualan). */
   createdAt: string;
   items: { code: string; name: string | null; quantity: number; unit: string | null; unitPrice: number; subtotal: number }[];
@@ -15,7 +16,7 @@ export async function listTempoSaleSummaries(salesIds: string[]): Promise<Map<st
   const sales = await prisma.salesRecord.findMany({
     where: { id: { in: ids } },
     select: {
-      id: true, transactionNumber: true, saleDate: true, transactionAt: true,
+      id: true, transactionNumber: true, saleDate: true, transactionAt: true, isPreOrder: true,
       items: { orderBy: { sortOrder: "asc" }, select: { productRef: true, quantity: true, unitPrice: true, discount: true, unitSnapshot: true } }
     }
   }).catch(() => []);
@@ -26,6 +27,7 @@ export async function listTempoSaleSummaries(salesIds: string[]): Promise<Map<st
   const names = new Map(products.map((product) => [product.sku, product.name]));
   return new Map(sales.map((sale) => [sale.id, {
     transactionNumber: sale.transactionNumber,
+    isPreOrder: sale.isPreOrder,
     createdAt: (sale.transactionAt ?? sale.saleDate).toISOString(),
     items: sale.items.map((item) => {
       const quantity = Number(item.quantity);

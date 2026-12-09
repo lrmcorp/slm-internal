@@ -32,7 +32,8 @@ function copyHref(sale: Sale) {
 }
 
 /** "TF BCA - Hery", "Cash + TF BCA" untuk Split, atau nama metode saja. */
-export function paymentLabel(sale: Pick<Sale, "paymentMethod" | "rekeningNameSnapshot" | "transferAccount" | "paymentSplits">) {
+export function paymentLabel(sale: Pick<Sale, "paymentMethod" | "rekeningNameSnapshot" | "transferAccount" | "paymentSplits" | "isPreOrder">) {
+  if (sale.paymentMethod === "Tempo" && sale.isPreOrder) return "PO (DP)";
   if (sale.paymentMethod === "TF") {
     const rekening = sale.rekeningNameSnapshot || sale.transferAccount;
     return rekening ? `TF ${rekening}` : "TF";

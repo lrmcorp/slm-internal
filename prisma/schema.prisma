@@ -201,6 +201,9 @@ model SalesRecord {
   initialPaymentRekeningId String?
   initialPaymentRekeningNameSnapshot String?
   initialPaymentNotes   String?
+  /// PO (pesanan): DP minimal 50% dengan bukti bayar; sisa dilunasi saat barang diambil (dicatat sebagai Tempo).
+  isPreOrder            Boolean   @default(false)
+  dpProofUrl            String?
   rekeningId            String?
   rekeningNameSnapshot  String?
   /// Metode SPLIT: [{method:"Cash"|"TF", amount, rekeningId, rekeningNameSnapshot}].

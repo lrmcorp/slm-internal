@@ -3,6 +3,7 @@ import { rememberCustomerFromSale, customerNameKey } from "@/lib/customers/store
 import { buildSplitPayment } from "@/lib/sales/splitPayment";
 import { parsePaymentSplits } from "@/lib/sales/payments";
 import { readJsonArray, writeJsonArray } from "@/lib/data/jsonStore";
+import { preOrderProblem } from "@/lib/sales/preOrder";
 import type { Sale } from "@/lib/types/sales";
 import { prisma } from "@/lib/db/prisma";
 import type { Role } from "@/lib/auth/roles";
@@ -364,6 +365,8 @@ function toSale(row: SalesRecordWithItems): Sale {
     initialPaymentRekeningId: row.initialPaymentRekeningId || undefined,
     initialPaymentRekeningNameSnapshot: row.initialPaymentRekeningNameSnapshot || undefined,
     initialPaymentNotes: row.initialPaymentNotes || undefined,
+    isPreOrder: row.isPreOrder === true || undefined,
+    dpProofUrl: row.dpProofUrl || undefined,
     rekeningId: row.rekeningId || undefined,
     rekeningNameSnapshot: row.rekeningNameSnapshot || undefined,
     paymentSplits: parsePaymentSplits(row.paymentSplits),
@@ -629,6 +632,8 @@ async function saveSalesRecordInner(sale: Sale, options?: { tempo?: TempoCreatio
         initialPaymentRekeningId: sale.initialPaymentRekeningId,
         initialPaymentRekeningNameSnapshot: sale.initialPaymentRekeningNameSnapshot,
         initialPaymentNotes: sale.initialPaymentNotes,
+        isPreOrder: sale.isPreOrder === true,
+        dpProofUrl: sale.dpProofUrl,
         rekeningId: sale.rekeningId,
         rekeningNameSnapshot: sale.rekeningNameSnapshot,
         paymentSplits: sale.paymentMethod === "Split" && sale.paymentSplits ? serializeJson(sale.paymentSplits) : undefined,
@@ -987,6 +992,8 @@ async function updatePrismaSalesRecord(
         initialPaymentRekeningId: input.initialPaymentRekeningId !== undefined ? input.initialPaymentRekeningId : before.initialPaymentRekeningId,
         initialPaymentRekeningNameSnapshot: input.initialPaymentRekeningNameSnapshot !== undefined ? input.initialPaymentRekeningNameSnapshot : before.initialPaymentRekeningNameSnapshot,
         initialPaymentNotes: input.initialPaymentNotes !== undefined ? input.initialPaymentNotes : before.initialPaymentNotes,
+        isPreOrder: input.isPreOrder !== undefined ? input.isPreOrder === true : before.isPreOrder === true,
+        dpProofUrl: input.dpProofUrl !== undefined ? input.dpProofUrl || null : before.dpProofUrl,
         rekeningId: rekening?.id,
         rekeningNameSnapshot,
         paymentSplits: input.paymentMethod === "Split" && input.paymentSplits ? serializeJson(input.paymentSplits) : Prisma.DbNull,
@@ -1111,6 +1118,8 @@ async function updateSalesRecordInner(id: string, input: PenjualanInput): Promis
     if (missing) throw Object.assign(new Error(missing), { code: "VALIDATION_ERROR" });
   }
   const total = saleTotal(normalizedInput);
+  const preOrderError = preOrderProblem({ ...normalizedInput, isPreOrder: normalizedInput.isPreOrder ?? before.isPreOrder, dpProofUrl: normalizedInput.dpProofUrl ?? before.dpProofUrl }, total);
+  if (preOrderError) throw Object.assign(new Error(preOrderError), { code: "VALIDATION_ERROR" });
   const tipe = await findTipe(normalizedInput.tipeId || before.tipeId);
   const split = normalizedInput.paymentMethod === "Split"
     ? (isKeepingDraft ? await buildSplitPayment(normalizedInput, tipe.id, total).catch(() => undefined) : await buildSplitPayment(normalizedInput, tipe.id, total))
