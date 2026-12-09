@@ -9,7 +9,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { formatJakartaDateTime } from "@/lib/date/jakarta";
 import { listAllRekeningAccounts } from "@/lib/business/masterData";
 import { salesRekeningLabel } from "@/lib/sales/rekening";
-import { getSalesRecordForUser, isSaleInHistoryWindow } from "@/lib/sales/access";
+import { canOpenSaleInHistory, getSalesRecordForUser } from "@/lib/sales/access";
 import { prisma } from "@/lib/db/prisma";
 import { CctvPackingWidget } from "@/components/cctv/CctvPackingWidget";
 import { getCctvDetectionForSales } from "@/lib/cctv/store";
@@ -57,7 +57,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   if (!can(role, "penjualan.create") && !can(role, "reports.view")) redirect("/");
   const { id } = await params;
   const sale = await getSalesRecordForUser(id, user);
-  if (!sale || !isSaleInHistoryWindow(user, sale)) notFound();
+  if (!sale || !(await canOpenSaleInHistory(user, sale))) notFound();
   const [allRekenings, deliveryOrderRow, cctvDetection, salesAccounting] = await Promise.all([
     listAllRekeningAccounts(),
     prisma.deliveryOrder.findUnique({

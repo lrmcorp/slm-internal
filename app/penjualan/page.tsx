@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { can } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 import type { SalesRecordFilters } from "@/lib/sales/store";
-import { listSalesRecordsPageForUser, salesHistoryFiltersForUser, salesHistoryTodayOnly, salesRecordScopeForUser } from "@/lib/sales/access";
+import { listSalesRecordsPageForUser, salesHistoryFiltersWithTempo, salesHistoryTodayOnly, salesRecordScopeForUser } from "@/lib/sales/access";
 import { salesDayTotals } from "@/lib/sales/store";
 import { saleDayKey } from "@/lib/sales/dayKey";
 import { stockShortageForSales } from "@/lib/sales/stockShortage";
@@ -102,7 +102,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
   const params = await searchParams || {};
   const page = Math.max(1, Number(valueOf(params, "page") || "1"));
   const todayOnly = salesHistoryTodayOnly(user);
-  const filters = salesHistoryFiltersForUser(user, filtersFromParams(params));
+  const filters = await salesHistoryFiltersWithTempo(user, filtersFromParams(params));
   const [{ data: paged, meta }, tipeOptions, rekeningOptions] = await Promise.all([
     listSalesRecordsPageForUser(user, { page, pageSize: PAGE_SIZE, filters }),
     listBookkeepingTypes(),
@@ -129,7 +129,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
         <div>
           <h2 className="aj-page-title text-3xl font-bold">Riwayat Penjualan</h2>
           <p className="mt-2 text-sm text-slate-600">
-            {todayOnly ? "Penjualan hari ini dan kemarin. Hari berganti setiap pukul 17.30." : "Cari dan cetak transaksi penjualan."}
+            {todayOnly ? "Penjualan hari ini dan kemarin (hari berganti pukul 17.30), ditambah Tempo yang belum lunas." : "Cari dan cetak transaksi penjualan."}
           </p>
         </div>
         {can(role, "penjualan.create") && <Link href="/penjualan/input" className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-brand-700">+ Input Penjualan</Link>}

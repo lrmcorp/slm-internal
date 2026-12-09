@@ -3,6 +3,8 @@ import { can } from "@/lib/auth/roles";
 import type { CurrentUser } from "@/lib/auth/session";
 import type { Sale } from "@/lib/types/sales";
 import { jakartaDateKey } from "@/lib/date/jakarta";
+import { prisma } from "@/lib/db/prisma";
+import type { TempoStatus } from "@prisma/client";
 import {
   getSalesRecord,
   listSalesRecordsPage,
@@ -55,6 +57,36 @@ export function salesHistoryFiltersForUser(user: Pick<CurrentUser, "role">, filt
 /** Halaman detail/ubah penjualan: Admin hanya bisa membuka nota periode berjalan (halaman cetak tidak dibatasi di sini). */
 export function isSaleInHistoryWindow(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "transactionAt" | "saleDate" | "createdAt">, now = new Date()): boolean {
   return !salesHistoryTodayOnly(user) || saleMoment(sale) >= adminHistoryWindowStart(now).getTime();
+}
+
+const TEMPO_DONE: TempoStatus[] = ["paid", "cancelled", "written_off"];
+
+/**
+ * Tempo untuk Riwayat Admin: yang belum lunas tetap tampil walau lewat H-1 (bahan tagihan),
+ * yang sudah lunas (atau dibatalkan/dihapusbukukan) tidak tampil lagi.
+ */
+export async function adminTempoVisibility(): Promise<{ open: string[]; done: string[] }> {
+  const rows = await prisma.tempoReceivable.findMany({ select: { salesId: true, status: true } }).catch(() => []);
+  const open: string[] = [];
+  const done: string[] = [];
+  for (const row of rows) (TEMPO_DONE.includes(row.status) ? done : open).push(row.salesId);
+  return { open, done };
+}
+
+/** Filter Riwayat Penjualan Admin: H-1 ditambah Tempo belum lunas, tanpa Tempo yang sudah lunas. */
+export async function salesHistoryFiltersWithTempo(user: Pick<CurrentUser, "role">, filters: SalesRecordFilters, now = new Date()): Promise<SalesRecordFilters> {
+  const base = salesHistoryFiltersForUser(user, filters, now);
+  if (!salesHistoryTodayOnly(user)) return base;
+  const tempo = await adminTempoVisibility();
+  return { ...base, alsoIncludeIds: tempo.open, excludeIds: tempo.done };
+}
+
+/** Detail/ubah nota untuk Admin: periode H-1 atau Tempo belum lunas; Tempo lunas tidak bisa dibuka. */
+export async function canOpenSaleInHistory(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "id" | "transactionAt" | "saleDate" | "createdAt">, now = new Date()): Promise<boolean> {
+  if (!salesHistoryTodayOnly(user)) return true;
+  const tempo = await prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { status: true } }).catch(() => null);
+  if (tempo) return !TEMPO_DONE.includes(tempo.status);
+  return isSaleInHistoryWindow(user, sale, now);
 }
 
 export function canViewSalesRecord(user: CurrentUser, sale: Sale): boolean {

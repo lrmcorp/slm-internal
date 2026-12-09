@@ -161,6 +161,10 @@ export type SalesRecordFilters = {
   excludeDrafts?: boolean;
   /** Hanya nota dengan jam transaksi (atau waktu dibuat bila kosong) sejak waktu ini (ISO). */
   sinceAt?: string;
+  /** Tetap tampil walau sebelum sinceAt (mis. Tempo yang belum lunas). */
+  alsoIncludeIds?: string[];
+  /** Tidak pernah tampil (mis. Tempo yang sudah lunas). */
+  excludeIds?: string[];
 };
 export type SalesRecordScope = {
   createdByUserId?: string;
@@ -220,9 +224,14 @@ export function buildSalesWhere(filters: SalesRecordFilters, scope: SalesRecordS
   if (filters.sinceAt) {
     const since = new Date(filters.sinceAt);
     appendSalesWhereAnd(where, {
-      OR: [{ transactionAt: { gte: since } }, { transactionAt: null, createdAt: { gte: since } }],
+      OR: [
+        { transactionAt: { gte: since } },
+        { transactionAt: null, createdAt: { gte: since } },
+        ...(filters.alsoIncludeIds?.length ? [{ id: { in: filters.alsoIncludeIds } }] : []),
+      ],
     });
   }
+  if (filters.excludeIds?.length) appendSalesWhereAnd(where, { id: { notIn: filters.excludeIds } });
   if (filters.tipe) {
     appendSalesWhereAnd(where, {
       OR: [{ tipeCodeSnapshot: filters.tipe }, { tipeId: filters.tipe }],
@@ -280,7 +289,8 @@ export function filterSalesRecordsInMemory(sales: Sale[], filters: SalesRecordFi
     if (scope.excludeSource && sale.source === scope.excludeSource) return false;
     if (filters.from && sale.saleDate < filters.from) return false;
     if (filters.to && sale.saleDate > filters.to) return false;
-    if (filters.sinceAt && saleMoment(sale) < new Date(filters.sinceAt).getTime()) return false;
+    if (filters.excludeIds?.includes(sale.id)) return false;
+    if (filters.sinceAt && saleMoment(sale) < new Date(filters.sinceAt).getTime() && !filters.alsoIncludeIds?.includes(sale.id)) return false;
     if (filters.tipe && (sale.tipeCodeSnapshot || sale.tipeId || "") !== filters.tipe) return false;
     if (filters.paymentMethod && sale.paymentMethod !== filters.paymentMethod) return false;
     if (filters.rekening) {

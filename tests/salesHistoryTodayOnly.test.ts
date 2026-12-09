@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
+const tempoRows = [{ salesId: "S-open", status: "overdue" }, { salesId: "S-lunas", status: "paid" }, { salesId: "S-batal", status: "cancelled" }];
+vi.mock("@/lib/db/prisma", () => ({ prisma: { tempoReceivable: {
+  findMany: async () => tempoRows,
+  findUnique: async ({ where }: { where: { salesId: string } }) => tempoRows.find((row) => row.salesId === where.salesId) ?? null
+} } }));
 vi.mock("@/lib/sales/store", () => ({
   getSalesRecord: vi.fn(),
   listSalesRecordsPage: vi.fn(),
   saleMoment: (sale: { transactionAt?: string; createdAt?: string; saleDate: string }) => new Date(sale.transactionAt || sale.createdAt || `${sale.saleDate}T00:00:00+07:00`).getTime()
 }));
-const { adminHistoryWindowStart, isSaleInHistoryWindow, salesHistoryFiltersForUser, salesHistoryTodayOnly } = await import("@/lib/sales/access");
+const { adminHistoryWindowStart, canOpenSaleInHistory, isSaleInHistoryWindow, salesHistoryFiltersForUser, salesHistoryFiltersWithTempo, salesHistoryTodayOnly } = await import("@/lib/sales/access");
 
 describe("Riwayat Admin: hari ini dan kemarin, hari berganti 17.30 WIB", () => {
   it("awal periode = 00.00 WIB hari kemarin", () => {
@@ -28,5 +33,21 @@ describe("Riwayat Admin: hari ini dan kemarin, hari berganti 17.30 WIB", () => {
     expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-09", transactionAt: "2026-12-09T02:00:00Z" }, now)).toBe(true);
     expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-08", transactionAt: "2026-12-08T09:00:00Z" }, now)).toBe(false);
     expect(isSaleInHistoryWindow({ role: "OWNER" }, { saleDate: "2026-12-01" }, now)).toBe(true);
+  });
+});
+
+describe("Tempo di Riwayat Admin", () => {
+  const now = new Date("2026-12-09T05:00:00Z");
+  it("Tempo belum lunas tetap tampil walau lewat H-1; yang lunas/batal disembunyikan", async () => {
+    const filters = await salesHistoryFiltersWithTempo({ role: "ADMIN" }, {}, now);
+    expect(filters.alsoIncludeIds).toEqual(["S-open"]);
+    expect(filters.excludeIds).toEqual(["S-lunas", "S-batal"]);
+    expect(await salesHistoryFiltersWithTempo({ role: "OWNER" }, { from: "2026-01-01" }, now)).toEqual({ from: "2026-01-01" });
+  });
+  it("detail nota: Tempo belum lunas boleh walau lama; Tempo lunas tidak; nota biasa ikut H-1", async () => {
+    expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-open", saleDate: "2026-10-01" }, now)).toBe(true);
+    expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-lunas", saleDate: "2026-12-09", transactionAt: "2026-12-09T03:00:00Z" }, now)).toBe(false);
+    expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-cash", saleDate: "2026-10-01" }, now)).toBe(false);
+    expect(await canOpenSaleInHistory({ role: "OWNER" }, { id: "S-lunas", saleDate: "2026-10-01" }, now)).toBe(true);
   });
 });
