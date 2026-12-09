@@ -30,18 +30,23 @@ export function salesHistoryTodayOnly(user: Pick<CurrentUser, "role">): boolean 
   return user.role === "ADMIN";
 }
 
-/** Daftar Admin dikosongkan setiap hari pukul 17.30 WIB. */
+/** Hari Admin berganti setiap hari pukul 17.30 WIB. */
 export const ADMIN_HISTORY_RESET = { hour: 17, minute: 30 } as const;
+/** Berapa hari ke belakang yang masih terlihat Admin (1 = hari ini dan kemarin). */
+export const ADMIN_HISTORY_DAYS_BACK = 1;
 
-/** Awal periode yang terlihat Admin: pukul 17.30 WIB terakhir yang sudah lewat. */
+/**
+ * Awal periode yang terlihat Admin: pukul 00.00 WIB hari kemarin (H-1), dengan "hari ini" berganti pukul 17.30.
+ * Mis. 9 Des 12.00 -> sejak 8 Des 00.00; 9 Des 17.30 -> sejak 9 Des 00.00.
+ */
 export function adminHistoryWindowStart(now = new Date()): Date {
-  const [year, month, day] = jakartaDateKey(now).split("-").map(Number);
-  // 17.30 WIB = 10.30 UTC.
-  const todayReset = new Date(Date.UTC(year, month - 1, day, ADMIN_HISTORY_RESET.hour - 7, ADMIN_HISTORY_RESET.minute));
-  return now.getTime() >= todayReset.getTime() ? todayReset : new Date(todayReset.getTime() - 24 * 60 * 60 * 1000);
+  const untilMidnight = (24 - ADMIN_HISTORY_RESET.hour) * 60 - ADMIN_HISTORY_RESET.minute;
+  const [year, month, day] = jakartaDateKey(new Date(now.getTime() + untilMidnight * 60_000)).split("-").map(Number);
+  // 00.00 WIB = 17.00 UTC hari sebelumnya.
+  return new Date(Date.UTC(year, month - 1, day - ADMIN_HISTORY_DAYS_BACK, -7, 0));
 }
 
-/** Filter Riwayat/Draft untuk user ini: Admin hanya melihat nota sejak 17.30 WIB terakhir. */
+/** Filter Riwayat/Draft untuk user ini: Admin hanya melihat nota hari ini dan kemarin (hari berganti 17.30 WIB). */
 export function salesHistoryFiltersForUser(user: Pick<CurrentUser, "role">, filters: SalesRecordFilters, now = new Date()): SalesRecordFilters {
   if (!salesHistoryTodayOnly(user)) return filters;
   return { ...filters, from: undefined, to: undefined, sinceAt: adminHistoryWindowStart(now).toISOString() };

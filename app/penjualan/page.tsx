@@ -129,7 +129,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
         <div>
           <h2 className="aj-page-title text-3xl font-bold">Riwayat Penjualan</h2>
           <p className="mt-2 text-sm text-slate-600">
-            {todayOnly ? "Penjualan sejak pukul 17.30 terakhir. Daftar dikosongkan setiap hari pukul 17.30." : "Cari dan cetak transaksi penjualan."}
+            {todayOnly ? "Penjualan hari ini dan kemarin. Hari berganti setiap pukul 17.30." : "Cari dan cetak transaksi penjualan."}
           </p>
         </div>
         {can(role, "penjualan.create") && <Link href="/penjualan/input" className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-brand-700">+ Input Penjualan</Link>}
