@@ -6,6 +6,7 @@ import { PenjualanForm } from "@/components/forms/PenjualanForm";
 import { requirePermission } from "@/lib/auth/requirePermission";
 import { getCurrentUser } from "@/lib/auth/session";
 import { getSalesRecord } from "@/lib/sales/store";
+import { isSaleInHistoryWindow } from "@/lib/sales/access";
 import { listBookkeepingTypes, listRekeningAccounts } from "@/lib/business/masterData";
 import { erpSalesTypeCodes } from "@/lib/api/sales";
 
@@ -15,7 +16,7 @@ export default async function EditPenjualanPage({ params }: { params: Promise<{ 
   await requirePermission("penjualan.manage");
   const { id } = await params;
   const [sale, tipes, rekenings, user] = await Promise.all([getSalesRecord(id), listBookkeepingTypes(), listRekeningAccounts(), getCurrentUser()]);
-  if (!sale) notFound();
+  if (!sale || !isSaleInHistoryWindow(user, sale)) notFound();
   if (sale.source === "MJ") notFound();
 
   const isCancelled = sale.approvalStatus === "cancelled";

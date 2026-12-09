@@ -6,7 +6,7 @@ import { ResponsiveFilterPanel } from "@/components/ui/ResponsiveFilterPanel";
 import { can } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 import type { SalesRecordFilters } from "@/lib/sales/store";
-import { listSalesRecordsPageForUser } from "@/lib/sales/access";
+import { listSalesRecordsPageForUser, salesHistoryFiltersForUser, salesHistoryTodayOnly } from "@/lib/sales/access";
 import { SalesHistoryList } from "@/components/transactions/SalesHistoryList";
 import { productNamesBySku } from "@/lib/inventory/catalog";
 
@@ -40,12 +40,13 @@ export default async function DraftPenjualanPage({ searchParams }: { searchParam
   const params = (await searchParams) || {};
   const page = Math.max(1, Number(valueOf(params, "page") || "1"));
 
-  const filters: SalesRecordFilters = {
+  const todayOnly = salesHistoryTodayOnly(user);
+  const filters: SalesRecordFilters = salesHistoryFiltersForUser(user, {
     from: valueOf(params, "from") || undefined,
     to: valueOf(params, "to") || undefined,
     keyword: valueOf(params, "keyword") || undefined,
     approvalStatus: "draft",
-  };
+  });
 
   const { data: drafts, meta } = await listSalesRecordsPageForUser(user, {
     page,
@@ -97,14 +98,18 @@ export default async function DraftPenjualanPage({ searchParams }: { searchParam
         formClassName="grid gap-3 md:grid-cols-3 xl:grid-cols-4"
         actionsClassName="md:col-span-3 xl:col-span-4"
       >
-        <label className="text-sm font-medium text-slate-700">
-          Dari tanggal
-          <Input type="date" name="from" defaultValue={valueOf(params, "from") || ""} className="mt-1" />
-        </label>
-        <label className="text-sm font-medium text-slate-700">
-          Sampai tanggal
-          <Input type="date" name="to" defaultValue={valueOf(params, "to") || ""} className="mt-1" />
-        </label>
+        {!todayOnly && (
+          <label className="text-sm font-medium text-slate-700">
+            Dari tanggal
+            <Input type="date" name="from" defaultValue={valueOf(params, "from") || ""} className="mt-1" />
+          </label>
+        )}
+        {!todayOnly && (
+          <label className="text-sm font-medium text-slate-700">
+            Sampai tanggal
+            <Input type="date" name="to" defaultValue={valueOf(params, "to") || ""} className="mt-1" />
+          </label>
+        )}
         <label className="text-sm font-medium text-slate-700 md:col-span-2">
           Keyword
           <Input

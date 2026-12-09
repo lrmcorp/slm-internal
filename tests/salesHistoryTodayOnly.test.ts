@@ -15,3 +15,13 @@ describe("Riwayat Penjualan Admin hanya hari ini", () => {
     expect(salesHistoryTodayOnly({ role: "SUPERVISOR" })).toBe(false);
   });
 });
+
+describe("detail/ubah nota Admin hanya hari ini", async () => {
+  const { isSaleInHistoryWindow } = await import("@/lib/sales/access");
+  const now = new Date("2026-12-09T05:00:00Z"); // 9 Des 12.00 WIB
+  it("Admin: nota hari ini boleh, kemarin tidak; Owner selalu boleh", () => {
+    expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-09", transactionAt: "2026-12-09T01:00:00Z" }, now)).toBe(true);
+    expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-08", transactionAt: "2026-12-08T10:00:00Z" }, now)).toBe(false);
+    expect(isSaleInHistoryWindow({ role: "OWNER" }, { saleDate: "2026-12-08" }, now)).toBe(true);
+  });
+});

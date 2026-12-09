@@ -3,6 +3,7 @@ import { can } from "@/lib/auth/roles";
 import type { CurrentUser } from "@/lib/auth/session";
 import type { Sale } from "@/lib/types/sales";
 import { jakartaDateKey } from "@/lib/date/jakarta";
+import { saleDayKey } from "./dayKey";
 import {
   getSalesRecord,
   listSalesRecordsPage,
@@ -34,6 +35,11 @@ export function salesHistoryFiltersForUser(user: Pick<CurrentUser, "role">, filt
   if (!salesHistoryTodayOnly(user)) return filters;
   const today = jakartaDateKey(now);
   return { ...filters, from: today, to: today };
+}
+
+/** Halaman detail/ubah penjualan: Admin hanya boleh membuka nota hari ini (halaman cetak tidak dibatasi di sini). */
+export function isSaleInHistoryWindow(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "transactionAt" | "saleDate">, now = new Date()): boolean {
+  return !salesHistoryTodayOnly(user) || saleDayKey(sale) === jakartaDateKey(now);
 }
 
 export function canViewSalesRecord(user: CurrentUser, sale: Sale): boolean {
