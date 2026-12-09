@@ -140,6 +140,13 @@ type LegacySalesItemRow = {
   discount: unknown;
   sortOrder: number;
 };
+/** Waktu nota: jam transaksi, atau waktu dibuat bila jam transaksi kosong. */
+export function saleMoment(sale: { transactionAt?: string | null; createdAt?: string | null; saleDate: string }): number {
+  const value = sale.transactionAt || sale.createdAt || `${sale.saleDate}T00:00:00+07:00`;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? 0 : time;
+}
+
 export type SalesRecordFilters = {
   from?: string;
   to?: string;
@@ -152,6 +159,8 @@ export type SalesRecordFilters = {
   cctvStatus?: string;
   /** Sembunyikan draft (termasuk simpan otomatis) bila status tidak dipilih; draft punya halaman sendiri. */
   excludeDrafts?: boolean;
+  /** Hanya nota dengan jam transaksi (atau waktu dibuat bila kosong) sejak waktu ini (ISO). */
+  sinceAt?: string;
 };
 export type SalesRecordScope = {
   createdByUserId?: string;
@@ -207,6 +216,12 @@ export function buildSalesWhere(filters: SalesRecordFilters, scope: SalesRecordS
     where.saleDate = {};
     if (filters.from) where.saleDate.gte = dateStart(filters.from);
     if (filters.to) where.saleDate.lte = dateEnd(filters.to);
+  }
+  if (filters.sinceAt) {
+    const since = new Date(filters.sinceAt);
+    appendSalesWhereAnd(where, {
+      OR: [{ transactionAt: { gte: since } }, { transactionAt: null, createdAt: { gte: since } }],
+    });
   }
   if (filters.tipe) {
     appendSalesWhereAnd(where, {
@@ -265,6 +280,7 @@ export function filterSalesRecordsInMemory(sales: Sale[], filters: SalesRecordFi
     if (scope.excludeSource && sale.source === scope.excludeSource) return false;
     if (filters.from && sale.saleDate < filters.from) return false;
     if (filters.to && sale.saleDate > filters.to) return false;
+    if (filters.sinceAt && saleMoment(sale) < new Date(filters.sinceAt).getTime()) return false;
     if (filters.tipe && (sale.tipeCodeSnapshot || sale.tipeId || "") !== filters.tipe) return false;
     if (filters.paymentMethod && sale.paymentMethod !== filters.paymentMethod) return false;
     if (filters.rekening) {

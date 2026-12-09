@@ -1,27 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/sales/store", () => ({ getSalesRecord: vi.fn(), listSalesRecordsPage: vi.fn() }));
-const { salesHistoryFiltersForUser, salesHistoryTodayOnly } = await import("@/lib/sales/access");
+vi.mock("@/lib/sales/store", () => ({
+  getSalesRecord: vi.fn(),
+  listSalesRecordsPage: vi.fn(),
+  saleMoment: (sale: { transactionAt?: string; createdAt?: string; saleDate: string }) => new Date(sale.transactionAt || sale.createdAt || `${sale.saleDate}T00:00:00+07:00`).getTime()
+}));
+const { adminHistoryWindowStart, isSaleInHistoryWindow, salesHistoryFiltersForUser, salesHistoryTodayOnly } = await import("@/lib/sales/access");
 
-describe("Riwayat Penjualan Admin hanya hari ini", () => {
-  const now = new Date("2026-12-09T20:30:00Z"); // 10 Des 03.30 WIB
-  it("Admin: tanggal dikunci ke hari ini WIB, filter lain tetap", () => {
+describe("Riwayat Admin dikosongkan setiap hari pukul 17.30 WIB", () => {
+  it("awal periode = 17.30 WIB terakhir yang sudah lewat", () => {
+    expect(adminHistoryWindowStart(new Date("2026-12-09T05:00:00Z")).toISOString()).toBe("2026-12-08T10:30:00.000Z"); // 12.00 WIB
+    expect(adminHistoryWindowStart(new Date("2026-12-09T10:29:00Z")).toISOString()).toBe("2026-12-08T10:30:00.000Z"); // 17.29 WIB
+    expect(adminHistoryWindowStart(new Date("2026-12-09T10:30:00Z")).toISOString()).toBe("2026-12-09T10:30:00.000Z"); // 17.30 WIB
+    expect(adminHistoryWindowStart(new Date("2026-12-09T18:00:00Z")).toISOString()).toBe("2026-12-09T10:30:00.000Z"); // 01.00 WIB besok
+  });
+
+  it("Admin: filter tanggal diganti batas 17.30; filter lain tetap. Owner tidak dibatasi", () => {
     expect(salesHistoryTodayOnly({ role: "ADMIN" })).toBe(true);
-    expect(salesHistoryFiltersForUser({ role: "ADMIN" }, { from: "2026-11-01", to: "2026-11-30", keyword: "budi" }, now))
-      .toEqual({ from: "2026-12-10", to: "2026-12-10", keyword: "budi" });
+    expect(salesHistoryFiltersForUser({ role: "ADMIN" }, { from: "2026-11-01", keyword: "budi" }, new Date("2026-12-09T05:00:00Z")))
+      .toEqual({ from: undefined, to: undefined, keyword: "budi", sinceAt: "2026-12-08T10:30:00.000Z" });
+    expect(salesHistoryFiltersForUser({ role: "OWNER" }, { from: "2026-11-01" })).toEqual({ from: "2026-11-01" });
   });
-  it("Owner dan role lain tidak dibatasi", () => {
-    expect(salesHistoryFiltersForUser({ role: "OWNER" }, { from: "2026-11-01" }, now)).toEqual({ from: "2026-11-01" });
-    expect(salesHistoryTodayOnly({ role: "SUPERVISOR" })).toBe(false);
-  });
-});
 
-describe("detail/ubah nota Admin hanya hari ini", async () => {
-  const { isSaleInHistoryWindow } = await import("@/lib/sales/access");
-  const now = new Date("2026-12-09T05:00:00Z"); // 9 Des 12.00 WIB
-  it("Admin: nota hari ini boleh, kemarin tidak; Owner selalu boleh", () => {
-    expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-09", transactionAt: "2026-12-09T01:00:00Z" }, now)).toBe(true);
-    expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-08", transactionAt: "2026-12-08T10:00:00Z" }, now)).toBe(false);
-    expect(isSaleInHistoryWindow({ role: "OWNER" }, { saleDate: "2026-12-08" }, now)).toBe(true);
+  it("detail/ubah nota: Admin hanya periode berjalan", () => {
+    const now = new Date("2026-12-09T11:00:00Z"); // 18.00 WIB, periode mulai 17.30 hari ini
+    expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-09", transactionAt: "2026-12-09T10:45:00Z" }, now)).toBe(true);
+    expect(isSaleInHistoryWindow({ role: "ADMIN" }, { saleDate: "2026-12-09", transactionAt: "2026-12-09T09:00:00Z" }, now)).toBe(false);
+    expect(isSaleInHistoryWindow({ role: "OWNER" }, { saleDate: "2026-12-01" }, now)).toBe(true);
   });
 });
