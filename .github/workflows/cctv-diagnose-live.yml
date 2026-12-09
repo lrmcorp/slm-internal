@@ -100,6 +100,10 @@ jobs:
           echo "== MJ: pengaturan rute penjualan (nilai non-rahasia)"
           for v in INVENTORY_SOURCE SALES_ERP_TYPE_CODES ANIKA_ERP_TRANSACTION_SYNC_ENABLED SLM_SYNC_ENABLED; do echo "$v=$(docker exec mj-app printenv "$v" 2>/dev/null || echo '(tidak diset)')"; done
           docker exec mj-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F "=" -c "SELECT key, value FROM \"AppSetting\" WHERE key IN ('"'"'anika_erp_transaction_sync_enabled'"'"', '"'"'slm_transaction_sync_enabled'"'"')"' 2>/dev/null || true
+          echo "== SLM app: versi berjalan dan halaman PO"
+          docker ps --format '{{.Names}} | {{.Image}} | {{.RunningFor}}' 2>/dev/null | grep -E "^slm-app|^slmj-app" || true
+          for c in slm-app slmj-app; do echo "$c: $(docker exec $c sh -c 'ls -d .next/server/app/penjualan/po 2>/dev/null && echo ADA || echo TIDAK-ADA' 2>/dev/null | tail -1)"; done
+          ls -d /opt/slm/*/ 2>/dev/null | head; for d in /opt/slm/app /opt/slm/slm-internal /opt/slm-internal; do [ -d "$d/.git" ] && echo "$d: $(git -C "$d" log -1 --format=%h)"; done
           echo "== go2rtc: pemakaian memori"
           docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' cctvslm-go2rtc-1 cctvslm-proxy-1 2>/dev/null || true
           REMOTE
