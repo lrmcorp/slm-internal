@@ -59,6 +59,13 @@ export const NAV_LINKS: NavLink[] = [
     category: "OPERASIONAL & TRANSAKSI",
   },
   {
+    href: "/penjualan/po",
+    label: "Daftar PO",
+    icon: "⧗",
+    permission: "penjualan.create",
+    category: "OPERASIONAL & TRANSAKSI",
+  },
+  {
     href: "/penjualan/draft",
     label: "Draft Penjualan",
     icon: "✎",
@@ -570,8 +577,8 @@ export type NavSection = { id: string; label: string; group: NavSectionGroup; hr
 
 export const NAV_SECTIONS: NavSection[] = [
   { id: "dashboard", label: "Dashboard", group: "Utama", hrefs: ["/dashboard"] },
-  { id: "penjualan", label: "Penjualan", group: "Penjualan & Kas", hrefs: ["/penjualan", "/penjualan/input", "/penjualan/draft", "/penjualan/retur"], home: "/penjualan",
-    tabs: { "/penjualan": "Riwayat", "/penjualan/input": "Input Baru", "/penjualan/draft": "Draft", "/penjualan/retur": "Retur" } },
+  { id: "penjualan", label: "Penjualan", group: "Penjualan & Kas", hrefs: ["/penjualan", "/penjualan/input", "/penjualan/po", "/penjualan/draft", "/penjualan/retur"], home: "/penjualan",
+    tabs: { "/penjualan": "Riwayat", "/penjualan/input": "Input Baru", "/penjualan/po": "PO", "/penjualan/draft": "Draft", "/penjualan/retur": "Retur" } },
   { id: "do", label: "Delivery Order", group: "Penjualan & Kas", hrefs: ["/delivery-orders"] },
   { id: "tempo", label: "Tempo & Piutang", group: "Penjualan & Kas", hrefs: ["/tempo"] },
   { id: "pengeluaran", label: "Pengeluaran", group: "Penjualan & Kas", hrefs: ["/pengeluaran", "/pengeluaran/input", "/pengeluaran/cepat", "/kas-bank"], home: "/pengeluaran",

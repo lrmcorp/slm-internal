@@ -137,6 +137,11 @@ export async function syncDeliveryOrderForSale(
       include: { items: DO_ITEMS_IN_SALE_ORDER }
     });
 
+    // PO: DO baru dibuat setelah PO dilunasi (stok dipotong saat pelunasan).
+    if (sale.isPreOrder && !existing && sale.stockReleaseStatus !== "released" && sale.stockReleaseStatus !== "already_released") {
+      return null;
+    }
+
     const doNumber = sale.transactionNumber
       ? `DO-${sale.transactionNumber}`
       : `DO-${saleId.replace(/[^a-zA-Z0-9]/g, "").slice(-8).toUpperCase()}`;

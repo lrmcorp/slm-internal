@@ -7,7 +7,9 @@ import { DeliveryOrderSyncButton } from "@/components/transactions/DeliveryOrder
 import { can } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 import { formatJakartaDateTime } from "@/lib/date/jakarta";
-import { listAllRekeningAccounts } from "@/lib/business/masterData";
+import { listAllRekeningAccounts, rekeningForTipe } from "@/lib/business/masterData";
+import { PreOrderSettleForm } from "@/components/sales/PreOrderSettleForm";
+import { canSettlePreOrder } from "@/lib/sales/preOrderSettle";
 import { salesRekeningLabel } from "@/lib/sales/rekening";
 import { canOpenSaleInHistory, getSalesRecordForUser } from "@/lib/sales/access";
 import { prisma } from "@/lib/db/prisma";
@@ -58,7 +60,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
   const { id } = await params;
   const sale = await getSalesRecordForUser(id, user);
   if (!sale || !(await canOpenSaleInHistory(user, sale))) notFound();
-  const [allRekenings, deliveryOrderRow, cctvDetection, salesAccounting, preOrderTempo] = await Promise.all([
+  const [allRekenings, deliveryOrderRow, cctvDetection, salesAccounting, preOrderTempo, preOrderRekenings] = await Promise.all([
     listAllRekeningAccounts(),
     prisma.deliveryOrder.findUnique({
       where: { salesRecordId: sale.id },
@@ -99,7 +101,8 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
         }
       }
     }).catch(() => null),
-    sale.isPreOrder ? prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { id: true, status: true, remainingAmount: true } }).catch(() => null) : Promise.resolve(null)
+    sale.isPreOrder ? prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { id: true, status: true, remainingAmount: true } }).catch(() => null) : Promise.resolve(null),
+    sale.isPreOrder ? rekeningForTipe(sale.tipeId).catch(() => []) : Promise.resolve([])
   ]);
   const rekeningLabel = salesRekeningLabel(sale, allRekenings);
   const canManage = can(role, "penjualan.manage");
@@ -245,14 +248,18 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
                   <span className="text-sm text-amber-800">Bukti DP belum diunggah.</span>
                 )}
                 {preOrderTempo && !["paid", "cancelled", "written_off"].includes(preOrderTempo.status) && (
-                  can(role, "tempo.mark_paid") ? (
-                    <Link href={`/tempo/${preOrderTempo.id}`} className="inline-flex min-h-11 items-center rounded-lg bg-brand-700 px-4 text-sm font-semibold text-white hover:bg-brand-800">Lunasi sisa PO</Link>
-                  ) : (
-                    <span className="text-sm text-slate-600">Pelunasan saat barang diambil dicatat oleh Finance/Owner.</span>
-                  )
+                  <span className="text-sm font-semibold text-sky-900">Menunggu pelunasan · stok belum dipotong, DO belum dibuat.</span>
                 )}
-                {preOrderTempo?.status === "paid" && <span className="text-sm font-semibold text-brand-800">PO sudah lunas.</span>}
+                {preOrderTempo?.status === "paid" && <span className="text-sm font-semibold text-brand-800">PO sudah lunas. Stok dipotong dan DO sudah dibuat.</span>}
               </div>
+            )}
+            {sale.isPreOrder && sale.approvalStatus === "approved" && preOrderTempo && Number(preOrderTempo.remainingAmount) > 0
+              && sale.stockReleaseStatus !== "released" && sale.stockReleaseStatus !== "already_released" && canSettlePreOrder(user) && (
+              <PreOrderSettleForm
+                saleId={sale.id}
+                remaining={Number(preOrderTempo.remainingAmount)}
+                rekenings={preOrderRekenings.map((item) => ({ id: item.id, name: item.name, isCash: item.isCash === true || item.id === "cash-w" }))}
+              />
             )}
             {sale.notes && (
               <div className="mt-4 pt-3 border-t border-slate-100">

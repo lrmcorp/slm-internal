@@ -883,8 +883,11 @@ export async function createSale(input: PenjualanInput): Promise<ApiResponse<unk
     let stockReleaseStatus: Sale["stockReleaseStatus"] = "not_required";
     let stockReleaseReference: string | undefined = undefined;
 
-    // Eksekusi pelepasan/pengurangan stok fisik ke Aneka Jaya (AJ) HANYA jika bukan draft
-    if (!isDraft) {
+    // Eksekusi pelepasan/pengurangan stok fisik ke Aneka Jaya (AJ) HANYA jika bukan draft.
+    // PO: stok belum dipotong dan DO belum dibuat; keduanya terjadi saat PO dilunasi.
+    const isPendingPreOrder = !isDraft && input.isPreOrder === true;
+    if (isPendingPreOrder) stockReleaseStatus = "pending";
+    if (!isDraft && !isPendingPreOrder) {
       const stockResponse = await releaseSaleStock({
         saleId,
         saleDate,
@@ -951,7 +954,7 @@ export async function createSale(input: PenjualanInput): Promise<ApiResponse<unk
 
     if (tempoInput) await saveSalesRecord(sale, { tempo: tempoInput });
     else await saveSalesRecord(sale);
-    if (!isDraft) {
+    if (!isDraft && !isPendingPreOrder) {
       await createDeliveryOrderForSale(sale.id).catch((err) => {
         console.error("[DO] Failed to create delivery order for sale:", err);
       });
@@ -967,7 +970,9 @@ export async function createSale(input: PenjualanInput): Promise<ApiResponse<unk
       afterValue: sale,
       reason: isDraft
         ? "Draft Penjualan SLM disimpan (belum potong stok AJ)"
-        : `Invoice Penjualan SLM • Stok AJ terpotong (${stockReleaseReference}) • ${approvalStatus} • ${input.paymentMethod}`
+        : isPendingPreOrder
+          ? `PO SLM • DP ${input.initialPaymentAmount} • stok dan DO menunggu pelunasan`
+          : `Invoice Penjualan SLM • Stok AJ terpotong (${stockReleaseReference}) • ${approvalStatus} • ${input.paymentMethod}`
     });
 
     return { success: true, data: { ...sale, target: "local" } };

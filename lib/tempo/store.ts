@@ -770,9 +770,14 @@ export async function listTempoPaymentReversals(tempoPaymentId?: string): Promis
   return tempoPaymentId ? rows.filter((row) => row.tempoPaymentId === tempoPaymentId) : rows;
 }
 
-export async function payTempo(id: string, input: Omit<TempoPayment, "id" | "tempoReceivableId" | "createdByUserId" | "createdByNameSnapshot" | "createdAt">): Promise<{ receivable: TempoReceivable; payment: TempoPayment }> {
+export async function payTempo(
+  id: string,
+  input: Omit<TempoPayment, "id" | "tempoReceivableId" | "createdByUserId" | "createdByNameSnapshot" | "createdAt">,
+  /** Pelunasan PO oleh Admin: hak akses sudah diperiksa pemanggil (lib/sales/preOrderSettle). */
+  options: { permissionChecked?: boolean } = {}
+): Promise<{ receivable: TempoReceivable; payment: TempoPayment }> {
   const user = await getCurrentUser();
-  if (!can(user, "tempo.mark_paid")) throw new Error("Tidak punya akses bayar Tempo.");
+  if (!options.permissionChecked && !can(user, "tempo.mark_paid")) throw new Error("Tidak punya akses bayar Tempo.");
   if (!Number.isFinite(input.amountPaid) || input.amountPaid <= 0) throw new Error("Nominal dibayar harus lebih dari 0.");
   if (Number.isNaN(Date.parse(input.paymentDate))) throw new Error("Tanggal pembayaran tidak valid.");
   if (isProductionMode() || await prismaTempoExists(id)) {

@@ -3526,6 +3526,41 @@ paths:
           description: Bukan Owner
         "502":
           description: Server CCTV menolak atau tidak terjangkau
+  /api/sales/{id}/po-settle:
+    post:
+      summary: Pelunasan PO dengan bukti bayar. Sisa dibayar penuh, lalu stok dipotong dan DO dibuat. Untuk Admin (penjualan.create) dan Finance/Owner.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [paymentMethod, rekeningId, attachmentUrl]
+              properties:
+                paymentMethod:
+                  type: string
+                  enum: [Cash, TF]
+                rekeningId:
+                  type: string
+                attachmentUrl:
+                  type: string
+                notes:
+                  type: string
+      responses:
+        "200":
+          description: PO lunas, stok dipotong, DO dibuat
+        "400":
+          description: Data belum lengkap atau bukan PO
+        "403":
+          description: Tidak punya akses
+        "409":
+          description: PO sudah lunas
   /api/expenses/quick:
     post:
       summary: Uang kecil dari sales di lapangan (koli, ojek, gudang, lain-lain). Cukup keperluan dan nominal; tanggal, kas, dan akun diisi sistem. Butuh izin pengeluaran.quick.

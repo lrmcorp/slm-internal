@@ -1134,7 +1134,10 @@ async function updateSalesRecordInner(id: string, input: PenjualanInput): Promis
   let stockReleasedAt: Date | null = before.stockReleasedAt ? new Date(before.stockReleasedAt) : null;
   const nextApprovalStatus: Sale["approvalStatus"] = isKeepingDraft ? "draft" : "approved";
 
-  if (!isKeepingDraft) {
+  // PO yang belum dilunasi: stok belum dipotong (dipotong saat pelunasan).
+  const preOrderPending = (normalizedInput.isPreOrder ?? before.isPreOrder) === true
+    && before.stockReleaseStatus !== "released" && before.stockReleaseStatus !== "already_released";
+  if (!isKeepingDraft && !preOrderPending) {
     if (before.stockReleaseReference && (before.stockReleaseStatus === "released" || before.stockReleaseStatus === "already_released")) {
       const cancelRes = await cancelStockRelease({
         reference: before.stockReleaseReference,
@@ -1162,7 +1165,7 @@ async function updateSalesRecordInner(id: string, input: PenjualanInput): Promis
     newStockReference = stockResponse.data?.releaseReference || newStockReference;
     stockReleasedAt = stockReleaseStatus === "pending" ? (before.stockReleasedAt ? new Date(before.stockReleasedAt) : null) : new Date();
   } else {
-    stockReleaseStatus = "not_required";
+    stockReleaseStatus = preOrderPending && !isKeepingDraft ? "pending" : "not_required";
     newStockReference = null;
     stockReleasedAt = null;
   }
