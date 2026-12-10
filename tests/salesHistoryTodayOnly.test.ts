@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
-const tempoRows = [{ salesId: "S-open", status: "overdue" }, { salesId: "S-lunas", status: "paid" }, { salesId: "S-batal", status: "cancelled" }];
+const tempoRows = [{ salesId: "S-open", status: "overdue", updatedAt: new Date("2026-11-01T00:00:00Z") }, { salesId: "S-lunas", status: "paid", updatedAt: new Date("2026-12-07T00:00:00Z") }, { salesId: "S-baru-lunas", status: "paid", updatedAt: new Date("2026-12-09T03:00:00Z") }, { salesId: "S-batal", status: "cancelled", updatedAt: new Date("2026-12-09T03:00:00Z") }];
 vi.mock("@/lib/db/prisma", () => ({ prisma: { tempoReceivable: {
   findMany: async () => tempoRows,
   findUnique: async ({ where }: { where: { salesId: string } }) => tempoRows.find((row) => row.salesId === where.salesId) ?? null
@@ -40,7 +40,7 @@ describe("Tempo di Riwayat Admin", () => {
   const now = new Date("2026-12-09T05:00:00Z");
   it("Tempo belum lunas tetap tampil walau lewat H-1; yang lunas/batal disembunyikan", async () => {
     const filters = await salesHistoryFiltersWithTempo({ role: "ADMIN" }, {}, now);
-    expect(filters.alsoIncludeIds).toEqual(["S-open"]);
+    expect(filters.alsoIncludeIds).toEqual(["S-open", "S-baru-lunas"]);
     expect(filters.excludeIds).toEqual(["S-lunas", "S-batal"]);
     expect(await salesHistoryFiltersWithTempo({ role: "OWNER" }, { from: "2026-01-01" }, now)).toEqual({ from: "2026-01-01" });
   });
@@ -48,6 +48,9 @@ describe("Tempo di Riwayat Admin", () => {
     expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-open", saleDate: "2026-10-01" }, now)).toBe(true);
     expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-lunas", saleDate: "2026-12-09", transactionAt: "2026-12-09T03:00:00Z" }, now)).toBe(false);
     expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-cash", saleDate: "2026-10-01" }, now)).toBe(false);
+    // Lunas 2 jam lalu (nota lama): masih tampil 1 hari sejak dilunasi.
+    expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-baru-lunas", saleDate: "2026-09-01" }, now)).toBe(true);
+    expect(await canOpenSaleInHistory({ role: "ADMIN" }, { id: "S-baru-lunas", saleDate: "2026-09-01" }, new Date("2026-12-10T04:00:00Z"))).toBe(false);
     expect(await canOpenSaleInHistory({ role: "OWNER" }, { id: "S-lunas", saleDate: "2026-10-01" }, now)).toBe(true);
   });
 });

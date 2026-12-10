@@ -60,32 +60,40 @@ export function isSaleInHistoryWindow(user: Pick<CurrentUser, "role">, sale: Pic
 }
 
 const TEMPO_DONE: TempoStatus[] = ["paid", "cancelled", "written_off"];
+/** Tempo yang baru lunas masih terlihat Admin selama ini setelah dilunasi, apa pun tanggal notanya. */
+export const ADMIN_PAID_TEMPO_VISIBLE_MS = 24 * 60 * 60 * 1000;
+
+/** Tempo tampil bagi Admin: belum lunas, atau lunas dalam 24 jam terakhir. Dibatalkan/dihapusbukukan tidak. */
+export function isTempoVisibleToAdmin(tempo: { status: TempoStatus; updatedAt: Date }, now = new Date()): boolean {
+  if (!TEMPO_DONE.includes(tempo.status)) return true;
+  return tempo.status === "paid" && now.getTime() - tempo.updatedAt.getTime() <= ADMIN_PAID_TEMPO_VISIBLE_MS;
+}
 
 /**
- * Tempo untuk Riwayat Admin: yang belum lunas tetap tampil walau lewat H-1 (bahan tagihan),
- * yang sudah lunas (atau dibatalkan/dihapusbukukan) tidak tampil lagi.
+ * Tempo untuk Riwayat Admin: yang belum lunas tetap tampil walau lewat H-1 (bahan tagihan); yang baru lunas
+ * tampil 1 hari sejak dilunasi; setelah itu (atau bila dibatalkan/dihapusbukukan) tidak tampil lagi.
  */
-export async function adminTempoVisibility(): Promise<{ open: string[]; done: string[] }> {
-  const rows = await prisma.tempoReceivable.findMany({ select: { salesId: true, status: true } }).catch(() => []);
+export async function adminTempoVisibility(now = new Date()): Promise<{ open: string[]; done: string[] }> {
+  const rows = await prisma.tempoReceivable.findMany({ select: { salesId: true, status: true, updatedAt: true } }).catch(() => []);
   const open: string[] = [];
   const done: string[] = [];
-  for (const row of rows) (TEMPO_DONE.includes(row.status) ? done : open).push(row.salesId);
+  for (const row of rows) (isTempoVisibleToAdmin(row, now) ? open : done).push(row.salesId);
   return { open, done };
 }
 
-/** Filter Riwayat Penjualan Admin: H-1 ditambah Tempo belum lunas, tanpa Tempo yang sudah lunas. */
+/** Filter Riwayat Penjualan Admin: H-1 ditambah Tempo belum lunas / baru lunas, tanpa Tempo lain yang sudah selesai. */
 export async function salesHistoryFiltersWithTempo(user: Pick<CurrentUser, "role">, filters: SalesRecordFilters, now = new Date()): Promise<SalesRecordFilters> {
   const base = salesHistoryFiltersForUser(user, filters, now);
   if (!salesHistoryTodayOnly(user)) return base;
-  const tempo = await adminTempoVisibility();
+  const tempo = await adminTempoVisibility(now);
   return { ...base, alsoIncludeIds: tempo.open, excludeIds: tempo.done };
 }
 
-/** Detail/ubah nota untuk Admin: periode H-1 atau Tempo belum lunas; Tempo lunas tidak bisa dibuka. */
+/** Detail/ubah nota untuk Admin: periode H-1, Tempo belum lunas, atau Tempo yang lunas dalam 1 hari terakhir. */
 export async function canOpenSaleInHistory(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "id" | "transactionAt" | "saleDate" | "createdAt">, now = new Date()): Promise<boolean> {
   if (!salesHistoryTodayOnly(user)) return true;
-  const tempo = await prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { status: true } }).catch(() => null);
-  if (tempo) return !TEMPO_DONE.includes(tempo.status);
+  const tempo = await prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { status: true, updatedAt: true } }).catch(() => null);
+  if (tempo) return isTempoVisibleToAdmin(tempo, now);
   return isSaleInHistoryWindow(user, sale, now);
 }
 
