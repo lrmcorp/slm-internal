@@ -104,6 +104,8 @@ jobs:
           docker ps --format '{{.Names}} | {{.Image}} | {{.RunningFor}}' 2>/dev/null | grep -E "^slm-app|^slmj-app" || true
           for c in slm-app slmj-app; do echo "$c: $(docker exec $c sh -c 'ls -d .next/server/app/penjualan/po 2>/dev/null && echo ADA || echo TIDAK-ADA' 2>/dev/null | tail -1)"; done
           ls -d /opt/slm/*/ 2>/dev/null | head; for d in /opt/slm/app /opt/slm/slm-internal /opt/slm-internal; do [ -d "$d/.git" ] && echo "$d: $(git -C "$d" log -1 --format=%h)"; done
+          echo "== Tempo Ibrahim (tanpa nama): status, waktu update (UTC), role pembuat nota"
+          docker exec slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -c "SELECT t.status, to_char(t.\"updatedAt\", '"'"'MM-DD HH24:MI'"'"'), s.\"createdByRoleSnapshot\", s.\"isPreOrder\" FROM \"TempoReceivable\" t JOIN \"SalesRecord\" s ON s.id = t.\"salesId\" WHERE s.\"customerName\" ILIKE '"'"'%ibrahim%'"'"' ORDER BY t.\"updatedAt\" DESC LIMIT 5"' 2>/dev/null || true
           echo "== go2rtc: pemakaian memori"
           docker stats --no-stream --format '{{.Name}} {{.MemUsage}}' cctvslm-go2rtc-1 cctvslm-proxy-1 2>/dev/null || true
           REMOTE

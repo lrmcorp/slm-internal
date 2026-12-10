@@ -107,7 +107,10 @@ export async function listSalesRecordsPageForUser(
   user: CurrentUser,
   input: SalesListInput = {},
 ): Promise<PaginatedSalesRecords> {
-  return listSalesRecordsPage({ ...input, scope: salesRecordScopeForUser(user) });
+  const scope = salesRecordScopeForUser(user);
+  // Tempo yang masih ditampilkan untuk Admin terlihat oleh semua Admin, siapa pun pembuat notanya.
+  const includeIds = input.filters?.alsoIncludeIds;
+  return listSalesRecordsPage({ ...input, scope: scope && includeIds?.length ? { ...scope, includeIds } : scope });
 }
 
 export async function getSalesRecordForUser(id: string, user: CurrentUser): Promise<Sale | undefined> {

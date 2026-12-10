@@ -171,6 +171,8 @@ export type SalesRecordScope = {
   createdByUserId?: string;
   excludeSource?: string;
   includeSources?: string[];
+  /** Nota yang tetap terlihat walau dibuat user lain (mis. Tempo belum lunas / baru lunas untuk Admin). */
+  includeIds?: string[];
 };
 export type PaginatedSalesRecords = {
   data: Sale[];
@@ -205,13 +207,12 @@ function appendSalesWhereAnd(where: Prisma.SalesRecordWhereInput, condition: Pri
 export function buildSalesWhere(filters: SalesRecordFilters, scope: SalesRecordScope = {}): Prisma.SalesRecordWhereInput {
   const where: Prisma.SalesRecordWhereInput = {};
   if (scope.createdByUserId) {
-    if (scope.includeSources && scope.includeSources.length > 0) {
-      appendSalesWhereAnd(where, {
-        OR: [
-          { createdByUserId: scope.createdByUserId },
-          { source: { in: scope.includeSources } },
-        ],
-      });
+    const extra = [
+      ...(scope.includeSources?.length ? [{ source: { in: scope.includeSources } }] : []),
+      ...(scope.includeIds?.length ? [{ id: { in: scope.includeIds } }] : []),
+    ];
+    if (extra.length > 0) {
+      appendSalesWhereAnd(where, { OR: [{ createdByUserId: scope.createdByUserId }, ...extra] });
     } else {
       where.createdByUserId = scope.createdByUserId;
     }
@@ -285,7 +286,8 @@ export function filterSalesRecordsInMemory(sales: Sale[], filters: SalesRecordFi
           sale.source &&
           scope.includeSources.includes(sale.source),
       );
-      if (!matchCreator && !matchSource) return false;
+      const matchId = Boolean(scope.includeIds?.includes(sale.id));
+      if (!matchCreator && !matchSource && !matchId) return false;
     }
     if (scope.excludeSource && sale.source === scope.excludeSource) return false;
     if (filters.from && sale.saleDate < filters.from) return false;

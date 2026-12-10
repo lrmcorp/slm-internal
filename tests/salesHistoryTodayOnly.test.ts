@@ -54,3 +54,13 @@ describe("Tempo di Riwayat Admin", () => {
     expect(await canOpenSaleInHistory({ role: "OWNER" }, { id: "S-lunas", saleDate: "2026-10-01" }, now)).toBe(true);
   });
 });
+
+describe("Tempo terlihat semua Admin walau nota dibuat user lain", () => {
+  it("scope Admin: pembuat sendiri, MJ, atau nota Tempo yang masih ditampilkan", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/sales/store")>("@/lib/sales/store");
+    const where = actual.buildSalesWhere({}, { createdByUserId: "admin-1", includeSources: ["MJ"], includeIds: ["S-ibrahim"] });
+    expect(JSON.stringify(where.AND)).toContain('"createdByUserId":"admin-1"');
+    expect(JSON.stringify(where.AND)).toContain('"source":{"in":["MJ"]}');
+    expect(JSON.stringify(where.AND)).toContain('"id":{"in":["S-ibrahim"]}');
+  });
+});
