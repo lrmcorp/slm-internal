@@ -68,10 +68,21 @@ jalankan)
   echo "Impor berjalan di latar belakang (log $LOG)."
   sleep 60; tail -5 "$LOG"
   ;;
+lanjutkan)
+  # Lanjutkan impor yang terhenti tanpa cadangan/reset; pembelian dilewati karena sudah ada.
+  if pgrep -f "remote.sh _latar" >/dev/null; then echo "Impor masih berjalan."; exit 0; fi
+  echo "== Kenapa berhenti: status container slmj-app"; docker inspect -f 'StartedAt={{.State.StartedAt}} Restarts={{.RestartCount}} OOMKilled={{.State.OOMKilled}}' slmj-app
+  echo "== Akhir log sebelumnya"; tail -5 "$LOG" 2>/dev/null; dmesg 2>/dev/null | grep -i -E "killed process|out of memory" | tail -3 || true
+  cp "$LOG" "$LOG.1" 2>/dev/null || true
+  rm -rf "$WORK/bin" && cp -r "$HERE" "$WORK/bin"
+  SKIP_BELI=1 setsid nohup bash "$WORK/bin/remote.sh" _latar > "$LOG" 2>&1 < /dev/null &
+  echo "Impor dilanjutkan di latar belakang (log $LOG)."
+  sleep 90; tail -5 "$LOG"
+  ;;
 _latar)
   copy_in
   set -e
-  echo "== $(date '+%F %T') Pembelian"; in_app beli
+  if [ "${SKIP_BELI:-}" = 1 ]; then echo "== Pembelian dilewati (sudah ada)"; else echo "== $(date '+%F %T') Pembelian"; in_app beli; fi
   echo "== $(date '+%F %T') Penjualan"; in_app jual
   echo "== $(date '+%F %T') Pelunasan Tempo"
   echo "SELECT substring(s.notes from 'SIM-[0-9]+-[0-9]+'), t.id, t.\"remainingAmount\" FROM \"TempoReceivable\" t JOIN \"SalesRecord\" s ON s.id = t.\"salesId\" WHERE s.notes LIKE 'Impor simulasi SIM-%';" | q > "$WORK/tempo-map.txt"
