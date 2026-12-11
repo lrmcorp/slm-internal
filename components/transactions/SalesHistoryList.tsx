@@ -25,6 +25,8 @@ type Props = {
   canContinueDraft?: boolean;
   /** Tombol Salin: buka Input Penjualan berisi barang transaksi ini (perlu izin input penjualan). */
   canCopy?: boolean;
+  /** Admin: nota di luar periode aktif tampil tanpa angka rupiah dan tanpa tombol Detail/Edit. */
+  maskedSaleIds?: string[];
 };
 
 function copyHref(sale: Sale) {
@@ -352,6 +354,7 @@ export function SalesItemsDetail({
   className = "",
   productNames = {},
   shortage = {},
+  hideAmounts = false,
 }: {
   sale: Sale;
   className?: string;
@@ -359,7 +362,10 @@ export function SalesItemsDetail({
   productNames?: Record<string, string>;
   /** Qty yang melebihi stok per kode barang (huruf kecil). */
   shortage?: Record<string, number>;
+  /** Admin melihat nota lama: angka rupiah disembunyikan. */
+  hideAmounts?: boolean;
 }) {
+  const money = (value: number) => (hideAmounts ? "Rp •••" : rupiah(value));
   return (
     <div id={`sale-items-${sale.id}`} className={className}>
       {sale.items.length === 0 ? (
@@ -380,12 +386,12 @@ export function SalesItemsDetail({
               <li key={`${item.productRef}-${index}`} className="px-3 py-2.5">
                 <div className="flex items-baseline justify-between gap-3">
                   <p className="min-w-0 break-words font-semibold text-slate-900">{code}</p>
-                  <p className="shrink-0 font-semibold tabular-nums text-slate-900">{rupiah(salesItemSubtotal(item))}</p>
+                  <p className="shrink-0 font-semibold tabular-nums text-slate-900">{money(salesItemSubtotal(item))}</p>
                 </div>
                 {name && <p className="text-xs text-slate-500">{name}</p>}
                 <p className="mt-0.5 text-xs tabular-nums text-slate-600">
-                  {item.quantity} {item.unitSnapshot || ""} × {rupiah(item.unitPrice)}
-                  {(item.discount || 0) > 0 && <span className="text-slate-500"> · diskon {rupiah(item.discount || 0)}</span>}
+                  {item.quantity} {item.unitSnapshot || ""} × {money(item.unitPrice)}
+                  {(item.discount || 0) > 0 && <span className="text-slate-500"> · diskon {money(item.discount || 0)}</span>}
                 </p>
                 {missing > 0 && (
                   <p className="mt-1 inline-flex rounded bg-orange-50 px-1.5 py-0.5 text-[11px] font-semibold text-orange-800">
@@ -439,13 +445,13 @@ export function SalesItemsDetail({
                       {item.quantity} {item.unitSnapshot || ""}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {rupiah(item.unitPrice)}
+                      {money(item.unitPrice)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right">
-                      {rupiah(item.discount || 0)}
+                      {money(item.discount || 0)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-right font-semibold">
-                      {rupiah(salesItemSubtotal(item))}
+                      {money(salesItemSubtotal(item))}
                     </td>
                   </tr>
                 );
@@ -468,6 +474,7 @@ export function SalesHistoryList({
   dayTotals,
   stockShortage = {},
   canContinueDraft = false,
+  maskedSaleIds = [],
   canCopy = false,
 }: Props) {
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
@@ -475,6 +482,7 @@ export function SalesHistoryList({
   const toggle = (id: string) =>
     setExpandedSaleId((current) => nextExpandedSaleId(current, id));
 
+  const masked = new Set(maskedSaleIds);
   const pageTotals = daySummaries(sales);
   const perDay = { get: (key: string) => dayTotals?.[key] ?? pageTotals.get(key) };
   const startsNewDay = (index: number) => index === 0 || saleDayKey(sales[index]) !== saleDayKey(sales[index - 1]);
@@ -486,6 +494,7 @@ export function SalesHistoryList({
           const expanded = expandedSaleId === sale.id;
           const isMj =
             sale.source === "MJ" || sale.createdByUserId === "integration:mj";
+          const hideAmounts = masked.has(sale.id);
           return (
             <Fragment key={sale.id}>
             {startsNewDay(index) && (
@@ -507,7 +516,7 @@ export function SalesHistoryList({
                     {saleTimeLabel(sale)} · {sale.tipeCodeSnapshot || sale.tipeId || "W"} · {paymentLabel(sale)}
                   </p>
                 </div>
-                <p className="shrink-0 text-right font-bold text-slate-900">{rupiah(sale.total)}</p>
+                <p className="shrink-0 text-right font-bold text-slate-900">{hideAmounts ? "Rp •••" : rupiah(sale.total)}</p>
               </div>
               {/* Status: hanya yang perlu perhatian; yang normal (disetujui, stok terpotong) tidak ditampilkan. */}
               <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -534,7 +543,7 @@ export function SalesHistoryList({
                     <span>{sale.items.length} item</span>
                     <span className="flex items-center gap-1">Tutup <span aria-hidden="true" className="inline-block rotate-180">⌄</span></span>
                   </button>
-                  <SalesItemsDetail sale={sale} className="mt-1.5" productNames={productNames} shortage={stockShortage[sale.id]} />
+                  <SalesItemsDetail sale={sale} className="mt-1.5" productNames={productNames} shortage={stockShortage[sale.id]} hideAmounts={hideAmounts} />
                 </div>
               )}
               <div className="mt-2 grid grid-cols-4 gap-1.5">
@@ -548,9 +557,9 @@ export function SalesHistoryList({
                   {expanded ? "Tutup" : `${sale.items.length} item`}
                   <span aria-hidden="true" className={`inline-block transition-transform ${expanded ? "rotate-180" : ""}`}>⌄</span>
                 </button>
-                <Link className="grid h-9 min-w-0 place-items-center rounded-md bg-brand-600 text-xs font-semibold text-white" href={`/penjualan/${sale.id}`}>
+                {!hideAmounts && <Link className="grid h-9 min-w-0 place-items-center rounded-md bg-brand-600 text-xs font-semibold text-white" href={`/penjualan/${sale.id}`}>
                   Detail
-                </Link>
+                </Link>}
                 <Link className="grid h-9 min-w-0 place-items-center rounded-md border border-brand-300 bg-brand-50 text-xs font-bold text-brand-800" href={`/print/sales/${sale.id}/continuous`}>
                   Cetak
                 </Link>
@@ -564,7 +573,7 @@ export function SalesHistoryList({
                     Salin
                   </Link>
                 )}
-                {(canManage || (canContinueDraft && sale.approvalStatus === "draft")) && sale.approvalStatus !== "cancelled" && (
+                {!hideAmounts && (canManage || (canContinueDraft && sale.approvalStatus === "draft")) && sale.approvalStatus !== "cancelled" && (
                   <>
                     {/* Transaksi MJ hanya bisa dibatalkan di SLM; isinya diubah dari MJ. Draft: Lanjutkan menggantikan Edit. */}
                     {sale.source !== "MJ" && <Link className="grid h-9 min-w-0 place-items-center rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700" href={`/penjualan/${sale.id}/edit`}>
@@ -618,9 +627,10 @@ export function SalesHistoryList({
               const isMj =
                 sale.source === "MJ" ||
                 sale.createdByUserId === "integration:mj";
-              const editable = (canManage || (canContinueDraft && sale.approvalStatus === "draft")) && sale.source !== "MJ" && sale.approvalStatus !== "cancelled";
+              const hideAmounts = masked.has(sale.id);
+              const editable = !hideAmounts && (canManage || (canContinueDraft && sale.approvalStatus === "draft")) && sale.source !== "MJ" && sale.approvalStatus !== "cancelled";
               // Transaksi MJ boleh dibatalkan dari SLM (ikut dibatalkan di MJ), tapi isinya hanya diubah dari MJ.
-              const cancellable = canManage && sale.approvalStatus !== "cancelled";
+              const cancellable = !hideAmounts && canManage && sale.approvalStatus !== "cancelled";
               const delivery = unifiedDeliveryStatus(sale);
               const stockProblem = sale.stockReleaseStatus === "pending" || sale.stockReleaseStatus === "failed";
               return (
@@ -645,9 +655,9 @@ export function SalesHistoryList({
                     </td>
                     <td className="px-2 py-2">
                       <div className="grid w-[8.5rem] grid-cols-2 gap-x-2">
-                        <Link className={rowLink} href={`/penjualan/${sale.id}`}>
+                        {!hideAmounts && <Link className={rowLink} href={`/penjualan/${sale.id}`}>
                           Detail
-                        </Link>
+                        </Link>}
                         <Link
                           className={rowLink}
                           href={`/print/sales/${sale.id}/continuous`}
@@ -703,7 +713,7 @@ export function SalesHistoryList({
                       <b>{sale.tipeCodeSnapshot || sale.tipeId || "W"}</b> · {paymentLabel(sale)}
                     </td>
                     <td className="px-2 py-2 text-right font-semibold tabular-nums">
-                      {rupiah(sale.total)}
+                      {hideAmounts ? "Rp •••" : rupiah(sale.total)}
                     </td>
                     <td className="px-2 py-2">
                       {/* Disetujui adalah kondisi normal; hanya status lain yang perlu terlihat. */}
@@ -729,7 +739,7 @@ export function SalesHistoryList({
                   {expanded && (
                     <tr className="border-b border-slate-200 bg-slate-50/60">
                       <td colSpan={columnCount} className="whitespace-normal px-5 py-4">
-                        <SalesItemsDetail sale={sale} productNames={productNames} shortage={stockShortage[sale.id]} />
+                        <SalesItemsDetail sale={sale} productNames={productNames} shortage={stockShortage[sale.id]} hideAmounts={hideAmounts} />
                       </td>
                     </tr>
                   )}

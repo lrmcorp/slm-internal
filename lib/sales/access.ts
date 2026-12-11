@@ -89,6 +89,21 @@ export async function salesHistoryFiltersWithTempo(user: Pick<CurrentUser, "role
   return { ...base, alsoIncludeIds: tempo.open, excludeIds: tempo.done };
 }
 
+/**
+ * Riwayat Penjualan Admin: semua nota (tanggal berapa pun) tetap tampil, tetapi nota di luar periode aktif
+ * (H-1, hari berganti 17.30) yang bukan Tempo belum lunas/baru lunas ditampilkan tanpa angka rupiah.
+ */
+export async function adminHistoryView(user: Pick<CurrentUser, "role">, filters: SalesRecordFilters): Promise<{ filters: SalesRecordFilters; isMasked: (sale: Pick<Sale, "id" | "transactionAt" | "saleDate" | "createdAt">) => boolean }> {
+  if (!salesHistoryTodayOnly(user)) return { filters, isMasked: () => false };
+  const now = new Date();
+  const tempo = await adminTempoVisibility(now);
+  const visibleTempo = new Set(tempo.open);
+  return {
+    filters: { ...filters, alsoIncludeIds: tempo.open },
+    isMasked: (sale) => !visibleTempo.has(sale.id) && !isSaleInHistoryWindow(user, sale, now)
+  };
+}
+
 /** Detail/ubah nota untuk Admin: periode H-1, Tempo belum lunas, atau Tempo yang lunas dalam 1 hari terakhir. */
 export async function canOpenSaleInHistory(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "id" | "transactionAt" | "saleDate" | "createdAt">, now = new Date()): Promise<boolean> {
   if (!salesHistoryTodayOnly(user)) return true;

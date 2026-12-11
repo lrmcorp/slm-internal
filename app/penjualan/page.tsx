@@ -8,7 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { can } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 import type { SalesRecordFilters } from "@/lib/sales/store";
-import { listSalesRecordsPageForUser, salesHistoryFiltersWithTempo, salesHistoryTodayOnly, salesRecordScopeForUser } from "@/lib/sales/access";
+import { adminHistoryView, listSalesRecordsPageForUser, salesHistoryTodayOnly, salesRecordScopeForUser } from "@/lib/sales/access";
 import { salesDayTotals } from "@/lib/sales/store";
 import { saleDayKey } from "@/lib/sales/dayKey";
 import { stockShortageForSales } from "@/lib/sales/stockShortage";
@@ -102,7 +102,8 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
   const params = await searchParams || {};
   const page = Math.max(1, Number(valueOf(params, "page") || "1"));
   const todayOnly = salesHistoryTodayOnly(user);
-  const filters = await salesHistoryFiltersWithTempo(user, filtersFromParams(params));
+  const view = await adminHistoryView(user, filtersFromParams(params));
+  const filters = view.filters;
   const [{ data: paged, meta }, tipeOptions, rekeningOptions] = await Promise.all([
     listSalesRecordsPageForUser(user, { page, pageSize: PAGE_SIZE, filters }),
     listBookkeepingTypes(),
@@ -129,7 +130,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
         <div>
           <h2 className="aj-page-title text-3xl font-bold">Riwayat Penjualan</h2>
           <p className="mt-2 text-sm text-slate-600">
-            {todayOnly ? "Penjualan hari ini dan kemarin (hari berganti pukul 17.30), ditambah Tempo yang belum lunas atau baru lunas (1 hari)." : "Cari dan cetak transaksi penjualan."}
+            {todayOnly ? "Nota lama tampil tanpa nominal. Nominal terlihat untuk penjualan hari ini dan kemarin (hari berganti 17.30) serta Tempo yang belum/baru lunas." : "Cari dan cetak transaksi penjualan."}
           </p>
         </div>
         {can(role, "penjualan.create") && <Link href="/penjualan/input" className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-brand-700">+ Input Penjualan</Link>}
@@ -144,8 +145,8 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
         formClassName="flex flex-wrap items-end gap-3"
         actionsClassName="items-end"
       >
-        {!todayOnly && <label className="text-sm font-medium text-slate-700 md:w-40">Dari tanggal<Input type="date" name="from" defaultValue={valueOf(params, "from") || ""} className="mt-1" /></label>}
-        {!todayOnly && <label className="text-sm font-medium text-slate-700 md:w-40">Sampai tanggal<Input type="date" name="to" defaultValue={valueOf(params, "to") || ""} className="mt-1" /></label>}
+        <label className="text-sm font-medium text-slate-700 md:w-40">Dari tanggal<Input type="date" name="from" defaultValue={valueOf(params, "from") || ""} className="mt-1" /></label>
+        <label className="text-sm font-medium text-slate-700 md:w-40">Sampai tanggal<Input type="date" name="to" defaultValue={valueOf(params, "to") || ""} className="mt-1" /></label>
         <label className="text-sm font-medium text-slate-700 md:min-w-56 md:flex-1">Cari<Input name="keyword" defaultValue={valueOf(params, "keyword") || ""} placeholder="Customer / No transaksi / Barang" className="mt-1" /></label>
         <label className="text-sm font-medium text-slate-700 md:w-36">Pembayaran<Select name="paymentMethod" defaultValue={valueOf(params, "paymentMethod") || ""} className="mt-1"><option value="">Semua</option>{paymentMethods.map((item) => <option key={item} value={item}>{item}</option>)}</Select></label>
         <details className="group order-last w-full" open={hasExtraFilter(params)}>
@@ -164,7 +165,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
 
       <section className="aj-surface">
         <div className="border-b border-slate-200 px-5 py-4 text-sm text-slate-600">Menampilkan {paged.length} dari {meta.total} transaksi.</div>
-        <SalesHistoryList sales={paged} canManage={canManage} canCopy={can(role, "penjualan.create")} canViewTransactionNumber={canViewTransactionNumber} productNames={productNames} showDayTotals={showDayTotals} dayTotals={dayTotals} stockShortage={stockShortage} />
+        <SalesHistoryList sales={paged} canManage={canManage} canCopy={can(role, "penjualan.create")} canViewTransactionNumber={canViewTransactionNumber} productNames={productNames} showDayTotals={showDayTotals} dayTotals={dayTotals} stockShortage={stockShortage} maskedSaleIds={paged.filter((sale) => view.isMasked(sale)).map((sale) => sale.id)} />
         <div className="flex items-center justify-between border-t border-slate-200 px-5 py-4 text-sm">
           <span className="text-slate-500">Halaman {page} dari {totalPages}</span>
           <div className="flex gap-2">

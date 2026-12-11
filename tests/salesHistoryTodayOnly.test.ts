@@ -64,3 +64,16 @@ describe("Tempo terlihat semua Admin walau nota dibuat user lain", () => {
     expect(JSON.stringify(where.AND)).toContain('"id":{"in":["S-ibrahim"]}');
   });
 });
+
+describe("Riwayat Admin: nota lama tampil tanpa nominal", () => {
+  it("nota lama dimasker; nota H-1 dan Tempo yang masih tampil tidak; Owner tidak pernah dimasker", async () => {
+    const { adminHistoryView } = await import("@/lib/sales/access");
+    const admin = await adminHistoryView({ role: "ADMIN" }, { keyword: "x" });
+    expect(admin.filters.alsoIncludeIds).toContain("S-open");
+    expect(admin.isMasked({ id: "S-lama", saleDate: "2026-01-01", transactionAt: "2026-01-01T03:00:00Z" })).toBe(true);
+    expect(admin.isMasked({ id: "S-open", saleDate: "2026-01-01" })).toBe(false);
+    expect(admin.isMasked({ id: "S-hari-ini", saleDate: "2026-12-11", transactionAt: new Date().toISOString() })).toBe(false);
+    const owner = await adminHistoryView({ role: "OWNER" }, {});
+    expect(owner.isMasked({ id: "S-lama", saleDate: "2026-01-01" })).toBe(false);
+  });
+});
