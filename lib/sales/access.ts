@@ -34,8 +34,8 @@ export function salesHistoryTodayOnly(user: Pick<CurrentUser, "role">): boolean 
 
 /** Hari Admin berganti setiap hari pukul 17.30 WIB. */
 export const ADMIN_HISTORY_RESET = { hour: 17, minute: 30 } as const;
-/** Berapa hari ke belakang yang masih terlihat Admin (1 = hari ini dan kemarin). */
-export const ADMIN_HISTORY_DAYS_BACK = 1;
+/** Berapa hari ke belakang yang masih terlihat lengkap oleh Admin (0 = hari ini saja). */
+export const ADMIN_HISTORY_DAYS_BACK = 0;
 
 /**
  * Awal periode yang terlihat Admin: pukul 00.00 WIB hari kemarin (H-1), dengan "hari ini" berganti pukul 17.30.

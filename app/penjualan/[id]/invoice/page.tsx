@@ -3,6 +3,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { tempoPrintsAsInvoiceForPage } from "@/lib/print/tempoPrintMode";
 import { can } from "@/lib/auth/roles";
 import { getSalesRecordForUser } from "@/lib/sales/access";
+import { canPrintSale } from "@/lib/sales/printApproval";
 import { listAllRekeningAccounts } from "@/lib/business/masterData";
 import {
   formatJakartaDate,
@@ -86,6 +87,7 @@ export default async function SalesInvoicePage({
   if (!sale) {
     notFound();
   }
+  if (!(await canPrintSale(user, sale))) redirect(`/penjualan/izin-cetak?sale=${encodeURIComponent(id)}`);
 
   const accounts = await listAllRekeningAccounts();
   const matchedRekening = accounts.find((r) => r.id === sale.rekeningId);

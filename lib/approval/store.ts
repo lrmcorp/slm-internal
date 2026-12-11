@@ -14,7 +14,7 @@ import { type ApprovalAction, isApprovalAction, validateApprovalTransition } fro
 import { postExpenseJournal, reverseExpenseJournal } from "@/lib/accounting/postingHooks";
 
 export type ApprovalStatus = "draft" | "pending_approval" | "approved" | "rejected" | "cancelled";
-export type ApprovalModule = "penjualan" | "pengeluaran" | "pembelian" | "stock" | "rekening_reset";
+export type ApprovalModule = "penjualan" | "pengeluaran" | "pembelian" | "stock" | "rekening_reset" | "cetak_penjualan";
 
 export class ApprovalForbiddenError extends Error {
   constructor(message = "Tidak punya akses approval.") {

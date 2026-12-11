@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: vi.fn(async () => mocks.user) }));
 vi.mock("@/lib/sales/access", () => ({ getSalesRecordForUser: mocks.getSalesRecordForUser }));
+vi.mock("@/lib/sales/printApproval", () => ({ canPrintSale: async () => true }));
 vi.mock("@/lib/business/masterData", () => ({ listAllRekeningAccounts: mocks.listAllRekeningAccounts }));
 vi.mock("@/lib/print/dotMatrix", () => ({ formatSaleDotMatrix: mocks.formatSaleDotMatrix, toEscPosPrn: vi.fn() }));
 

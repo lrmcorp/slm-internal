@@ -59,6 +59,13 @@ export const NAV_LINKS: NavLink[] = [
     category: "OPERASIONAL & TRANSAKSI",
   },
   {
+    href: "/penjualan/izin-cetak",
+    label: "Izin Cetak",
+    icon: "⎙",
+    permission: "users.manage",
+    category: "OPERASIONAL & TRANSAKSI",
+  },
+  {
     href: "/penjualan/po",
     label: "Daftar PO",
     icon: "⧗",
@@ -580,6 +587,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { id: "penjualan", label: "Penjualan", group: "Penjualan & Kas", hrefs: ["/penjualan", "/penjualan/input", "/penjualan/draft", "/penjualan/retur"], home: "/penjualan",
     tabs: { "/penjualan": "Riwayat", "/penjualan/input": "Input Baru", "/penjualan/draft": "Draft", "/penjualan/retur": "Retur" } },
   { id: "po", label: "Daftar PO", group: "Penjualan & Kas", hrefs: ["/penjualan/po"] },
+  { id: "izin-cetak", label: "Izin Cetak", group: "Penjualan & Kas", hrefs: ["/penjualan/izin-cetak"] },
   { id: "do", label: "Delivery Order", group: "Penjualan & Kas", hrefs: ["/delivery-orders"] },
   { id: "tempo", label: "Tempo & Piutang", group: "Penjualan & Kas", hrefs: ["/tempo"] },
   { id: "pengeluaran", label: "Pengeluaran", group: "Penjualan & Kas", hrefs: ["/pengeluaran", "/pengeluaran/input", "/pengeluaran/cepat", "/kas-bank"], home: "/pengeluaran",

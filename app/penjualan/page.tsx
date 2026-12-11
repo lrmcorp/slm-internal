@@ -15,6 +15,7 @@ import { stockShortageForSales } from "@/lib/sales/stockShortage";
 import { listBookkeepingTypes, listRekeningAccounts, type RekeningAccount } from "@/lib/business/masterData";
 import type { Sale } from "@/lib/types/sales";
 import { SalesHistoryList } from "@/components/transactions/SalesHistoryList";
+import { printApprovalStatusBySale } from "@/lib/sales/printApproval";
 import { approvalLabel } from "@/lib/sales/approvalLabel";
 import { productNamesBySku } from "@/lib/inventory/catalog";
 
@@ -122,6 +123,8 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
     stockShortageForSales(paged).catch(() => ({}))
   ]);
   const totalPages = meta.totalPages;
+  const maskedIds = paged.filter((sale) => view.isMasked(sale)).map((sale) => sale.id);
+  const printStatus = maskedIds.length ? await printApprovalStatusBySale(maskedIds, user.id) : {};
   const activeFilters = activeFilterLabels(params, activeRekeningOptions);
 
   return (
@@ -130,7 +133,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
         <div>
           <h2 className="aj-page-title text-3xl font-bold">Riwayat Penjualan</h2>
           <p className="mt-2 text-sm text-slate-600">
-            {todayOnly ? "Nota lama tampil tanpa nominal. Nominal terlihat untuk penjualan hari ini dan kemarin (hari berganti 17.30) serta Tempo yang belum/baru lunas." : "Cari dan cetak transaksi penjualan."}
+            {todayOnly ? "Nota hari sebelumnya tampil tanpa nominal dan dicetak dengan izin Owner. Hari berganti pukul 17.30." : "Cari dan cetak transaksi penjualan."}
           </p>
         </div>
         {can(role, "penjualan.create") && <Link href="/penjualan/input" className="rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-brand-700">+ Input Penjualan</Link>}
@@ -165,7 +168,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
 
       <section className="aj-surface">
         <div className="border-b border-slate-200 px-5 py-4 text-sm text-slate-600">Menampilkan {paged.length} dari {meta.total} transaksi.</div>
-        <SalesHistoryList sales={paged} canManage={canManage} canCopy={can(role, "penjualan.create")} canViewTransactionNumber={canViewTransactionNumber} productNames={productNames} showDayTotals={showDayTotals} dayTotals={dayTotals} stockShortage={stockShortage} maskedSaleIds={paged.filter((sale) => view.isMasked(sale)).map((sale) => sale.id)} />
+        <SalesHistoryList sales={paged} canManage={canManage} canCopy={can(role, "penjualan.create")} canViewTransactionNumber={canViewTransactionNumber} productNames={productNames} showDayTotals={showDayTotals} dayTotals={dayTotals} stockShortage={stockShortage} maskedSaleIds={maskedIds} printApprovedIds={Object.entries(printStatus).filter(([, status]) => status === "approved").map(([id]) => id)} />
         <div className="flex items-center justify-between border-t border-slate-200 px-5 py-4 text-sm">
           <span className="text-slate-500">Halaman {page} dari {totalPages}</span>
           <div className="flex gap-2">

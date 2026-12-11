@@ -3561,6 +3561,45 @@ paths:
           description: Tidak punya akses
         "409":
           description: PO sudah lunas
+  /api/sales/{id}/print-request:
+    post:
+      summary: Admin minta izin Owner untuk mencetak nota hari sebelumnya.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Permintaan dibuat (atau tidak perlu izin)
+        "404":
+          description: Nota tidak ditemukan
+  /api/print-approvals/{id}:
+    post:
+      summary: Owner menyetujui atau menolak izin cetak (berlaku 24 jam).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [approve, reject]
+      responses:
+        "200":
+          description: Keputusan tersimpan
+        "403":
+          description: Bukan Owner
   /api/expenses/quick:
     post:
       summary: Uang kecil dari sales di lapangan (koli, ojek, gudang, lain-lain). Cukup keperluan dan nominal; tanggal, kas, dan akun diisi sistem. Butuh izin pengeluaran.quick.

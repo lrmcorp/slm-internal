@@ -6,6 +6,7 @@ import { tempoPrintsAsInvoiceForRequest } from "@/lib/print/tempoPrintMode";
 import { listAllRekeningAccounts } from "@/lib/business/masterData";
 import { salesRekeningLabel } from "@/lib/sales/rekening";
 import { recordSalesPrintLog } from "@/lib/sales/store";
+import { canPrintSale } from "@/lib/sales/printApproval";
 
 export async function GET(
   request: Request,
@@ -25,6 +26,11 @@ export async function GET(
     return Response.json(
       { success: false, message: "Transaksi penjualan tidak ditemukan." },
       { status: 404 },
+    );
+  if (!(await canPrintSale(user, sale)))
+    return Response.json(
+      { success: false, message: "Nota hari sebelumnya butuh izin cetak dari Owner." },
+      { status: 403 },
     );
 
   // Catat siapa yang memencet tombol cetak / mengakses print nota penjualan

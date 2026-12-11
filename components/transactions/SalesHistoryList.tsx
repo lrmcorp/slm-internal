@@ -27,6 +27,8 @@ type Props = {
   canCopy?: boolean;
   /** Admin: nota di luar periode aktif tampil tanpa angka rupiah dan tanpa tombol Detail/Edit. */
   maskedSaleIds?: string[];
+  /** Nota lama yang sudah mendapat izin cetak Owner (Admin), boleh dicetak. */
+  printApprovedIds?: string[];
 };
 
 function copyHref(sale: Sale) {
@@ -475,6 +477,7 @@ export function SalesHistoryList({
   stockShortage = {},
   canContinueDraft = false,
   maskedSaleIds = [],
+  printApprovedIds = [],
   canCopy = false,
 }: Props) {
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
@@ -483,6 +486,10 @@ export function SalesHistoryList({
     setExpandedSaleId((current) => nextExpandedSaleId(current, id));
 
   const masked = new Set(maskedSaleIds);
+  const printApproved = new Set(printApprovedIds);
+  // Nota lama tanpa izin: tombol Cetak membuka halaman Izin Cetak.
+  const printHref = (sale: Sale) => (masked.has(sale.id) && !printApproved.has(sale.id) ? `/penjualan/izin-cetak?sale=${encodeURIComponent(sale.id)}` : `/print/sales/${sale.id}/continuous`);
+  const printLabel = (sale: Sale) => (masked.has(sale.id) && !printApproved.has(sale.id) ? "Izin cetak" : "Cetak");
   const pageTotals = daySummaries(sales);
   const perDay = { get: (key: string) => dayTotals?.[key] ?? pageTotals.get(key) };
   const startsNewDay = (index: number) => index === 0 || saleDayKey(sales[index]) !== saleDayKey(sales[index - 1]);
@@ -560,8 +567,8 @@ export function SalesHistoryList({
                 {!hideAmounts && <Link className="grid h-9 min-w-0 place-items-center rounded-md bg-brand-600 text-xs font-semibold text-white" href={`/penjualan/${sale.id}`}>
                   Detail
                 </Link>}
-                <Link className="grid h-9 min-w-0 place-items-center rounded-md border border-brand-300 bg-brand-50 text-xs font-bold text-brand-800" href={`/print/sales/${sale.id}/continuous`}>
-                  Cetak
+                <Link className="grid h-9 min-w-0 place-items-center rounded-md border border-brand-300 bg-brand-50 text-xs font-bold text-brand-800" href={printHref(sale)}>
+                  {printLabel(sale)}
                 </Link>
                 {waNumber(sale.customerPhone) && (
                   <a className="grid h-9 min-w-0 place-items-center rounded-md border border-slate-300 bg-white text-xs font-bold text-slate-700" href={`https://wa.me/${waNumber(sale.customerPhone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${sale.customerName}`}>
@@ -660,10 +667,10 @@ export function SalesHistoryList({
                         </Link>}
                         <Link
                           className={rowLink}
-                          href={`/print/sales/${sale.id}/continuous`}
+                          href={printHref(sale)}
                           title={sale.isPrinted ? `Cetak Nota Continuous Form · sudah dicetak${sale.printCount ? ` ${sale.printCount}x` : ""}${sale.printedAt ? ` pada ${sale.printedAt}` : ""}` : "Cetak Nota Continuous Form"}
                         >
-                          Cetak{sale.isPrinted && <span className="sr-only"> (sudah dicetak)</span>}
+                          {printLabel(sale)}{sale.isPrinted && <span className="sr-only"> (sudah dicetak)</span>}
                         </Link>
                         {waNumber(sale.customerPhone) && (
                           <a className={rowLink} href={`https://wa.me/${waNumber(sale.customerPhone)}`} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${sale.customerName}`}>

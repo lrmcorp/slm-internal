@@ -28,6 +28,7 @@ vi.mock("@/lib/auth/session", () => ({
   getCurrentRole: mocks.getCurrentRole,
 }));
 
+vi.mock("@/lib/sales/printApproval", () => ({ canPrintSale: async () => true }));
 vi.mock("@/lib/sales/access", () => ({
   getSalesRecordForUser: mocks.getSalesRecordForUser,
 }));
