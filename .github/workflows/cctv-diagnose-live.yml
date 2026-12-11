@@ -72,6 +72,10 @@ jobs:
           docker exec cctvslm-web-1 php artisan tinker --execute='foreach (App\Models\Incident::where("occurred_at", ">=", now()->subDays(30))->selectRaw("type, count(*) as n, max(occurred_at) as last")->groupBy("type")->get() as $r) echo "$r->type: $r->n (terakhir $r->last)\n";' 2>/dev/null || true
           echo "== Log deteksi di SLM 30 hari: eventType, matchStatus, jumlah, terakhir"
           docker exec slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -c "SELECT \"eventType\", \"matchStatus\", count(*), max(\"createdAt\") FROM \"CctvDetectionLog\" WHERE \"createdAt\" > now() - interval '"'"'30 days'"'"' GROUP BY 1,2 ORDER BY 3 DESC LIMIT 15"' 2>/dev/null || true
+          echo "== Tempo aktif jatuh tempo kemarin s/d +5 hari: id, dueDate (UTC), status, sisa>0"
+          docker exec slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -c "SELECT id, to_char(\"dueDate\", '"'"'YYYY-MM-DD HH24:MI:SS'"'"'), status, (\"remainingAmount\" > 0), to_char(\"createdAt\", '"'"'MM-DD HH24:MI'"'"') FROM \"TempoReceivable\" WHERE \"dueDate\" >= now() - interval '"'"'2 days'"'"' AND \"dueDate\" < now() + interval '"'"'6 days'"'"' ORDER BY \"dueDate\""' 2>/dev/null || true
+          echo "== Jam di container app"
+          docker exec slm-app sh -c 'date; echo TZ=$TZ' 2>/dev/null || true
           echo "== Deteksi terbaru di SLM (tanpa nama): jenis, status cocok, firstSeenAt, packingCompletedAt, createdAt (UTC)"
           docker exec slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -c "SELECT \"eventType\", \"matchStatus\", to_char(\"firstSeenAt\", '"'"'MM-DD HH24:MI'"'"'), to_char(\"packingCompletedAt\", '"'"'MM-DD HH24:MI'"'"'), to_char(\"createdAt\", '"'"'MM-DD HH24:MI'"'"'), (\"salesRecordId\" IS NOT NULL) FROM \"CctvDetectionLog\" ORDER BY \"createdAt\" DESC LIMIT 12"' 2>/dev/null || true
           echo "== Vision: status deteksi anomali (model paket)"
