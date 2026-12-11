@@ -1,0 +1,40 @@
+name: SLMJ · Data simulasi
+# Dijalankan manual, hanya untuk instance simulasi slmj.lrmslm.com (container slmj-app / slmj-postgres).
+# mode=cek: hanya membaca jumlah data. Log repo publik: tanpa password, token, nama, atau email.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "cek"
+        required: true
+        default: cek
+permissions:
+  contents: read
+jobs:
+  slmj:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    environment: cctv-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Jalankan di VPS
+        env:
+          MODE: ${{ inputs.mode }}
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          S="ssh -i $HOME/.ssh/k -p $VPS_PORT $VPS_USER@$VPS_HOST"
+          $S "rm -rf /root/slmj-sim && mkdir -p /root/slmj-sim"
+          tar czf - scripts/slmj | $S "tar xzf - -C /root/slmj-sim"
+          $S "MODE='$MODE' bash /root/slmj-sim/scripts/slmj/remote.sh"
