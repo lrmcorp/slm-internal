@@ -25,9 +25,9 @@ export async function getNavBadges(role: RoleSubject): Promise<NavBadges> {
   ]);
   if (openDo) badges.do = { count: openDo, title: `${openDo} Delivery Order belum selesai` };
   if (tempo) {
-    // Admin hanya melihat daftar jatuh tempo 3 hari ke depan, jadi angkanya disamakan dengan daftar itu.
-    const count = canTempo ? tempo.overdue.count + tempo.comingSoonH3.count : tempo.comingSoonH3.count;
-    if (count) badges.tempo = { count, title: canTempo ? `${count} nota tempo lewat jatuh tempo atau jatuh tempo ≤ 3 hari` : `${count} nota jatuh tempo ≤ 3 hari` };
+    // Admin dan Owner sama-sama melihat nota lewat jatuh tempo dan jatuh tempo <= 3 hari.
+    const count = tempo.overdue.count + tempo.comingSoonH3.count;
+    if (count) badges.tempo = { count, title: `${count} nota tempo lewat jatuh tempo atau jatuh tempo ≤ 3 hari` };
   }
   return badges;
 }

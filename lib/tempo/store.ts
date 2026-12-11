@@ -698,7 +698,7 @@ export async function listMjSaleIds(salesIds: string[]): Promise<Set<string>> {
   return new Set(rows.map((row) => row.id));
 }
 
-export async function listTempoReceivablesPage(input: { page?: number; pageSize?: number; filters?: TempoReceivableFilters } = {}): Promise<PaginatedTempoReceivables> {
+export async function listTempoReceivablesPage(input: { page?: number; pageSize?: number; filters?: TempoReceivableFilters; sort?: "newest" | "dueAsc" } = {}): Promise<PaginatedTempoReceivables> {
   const page = cleanPage(input.page);
   const pageSize = cleanPageSize(input.pageSize);
   if (isProductionMode()) {
@@ -714,7 +714,7 @@ export async function listTempoReceivablesPage(input: { page?: number; pageSize?
       prisma.tempoReceivable.count({ where }),
       prisma.tempoReceivable.findMany({
         where,
-        orderBy: { createdAt: "desc" },
+        orderBy: input.sort === "dueAsc" ? [{ dueDate: "asc" }, { createdAt: "asc" }] : { createdAt: "desc" },
         skip: (page - 1) * pageSize,
         take: pageSize
       })
@@ -722,6 +722,7 @@ export async function listTempoReceivablesPage(input: { page?: number; pageSize?
     return { data: rows.map(toTempoReceivable).map(applyOverdueStatus), meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } };
   }
   const filtered = filterTempoInMemory(await listTempoReceivables(), input.filters || {});
+  if (input.sort === "dueAsc") filtered.sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   const total = filtered.length;
   return { data: filtered.slice((page - 1) * pageSize, page * pageSize), meta: { page, pageSize, total, totalPages: Math.max(1, Math.ceil(total / pageSize)) } };
 }

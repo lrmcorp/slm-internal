@@ -14,19 +14,20 @@ function daysLabel(dueDate: string | Date, todayKey: string) {
   const due = new Date(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date(dueDate)));
   const today = new Date(todayKey);
   const days = Math.round((due.getTime() - today.getTime()) / 86_400_000);
-  if (days <= 0) return { text: "Hari ini", className: "bg-rose-50 text-rose-700 border-rose-200" };
+  if (days < 0) return { text: `Lewat ${-days} hari`, className: "bg-rose-100 text-rose-800 border-rose-300" };
+  if (days === 0) return { text: "Hari ini", className: "bg-rose-50 text-rose-700 border-rose-200" };
   if (days === 1) return { text: "Besok", className: "bg-amber-50 text-amber-800 border-amber-200" };
   return { text: `${days} hari lagi`, className: "bg-amber-50 text-amber-800 border-amber-200" };
 }
 
 /**
- * Tampilan Tempo terbatas (role Admin): hanya nota yang jatuh tempo hari ini s/d 3 hari ke depan,
- * tanpa nominal maupun total.
+ * Tampilan Tempo terbatas (role Admin): nota yang sudah lewat jatuh tempo dan yang jatuh tempo
+ * hari ini s/d 3 hari ke depan, tanpa nominal maupun total. Paling mendesak di atas.
  */
 export async function TempoDueSoonList({ page, keyword }: { page: number; keyword?: string }) {
   const summary = await getTempoMetricsSummary({});
   const { fromDate, toDate } = summary.comingSoonH3;
-  const { data, meta } = await listTempoReceivablesPage({ page, pageSize: PAGE_SIZE, filters: { keyword, dueFrom: fromDate, dueTo: toDate } });
+  const { data, meta } = await listTempoReceivablesPage({ page, pageSize: PAGE_SIZE, filters: { keyword, dueTo: toDate }, sort: "dueAsc" });
   const contacts = new Map(await Promise.all(data.map(async (row) => {
     const sale = await getSalesRecord(row.salesId).catch(() => undefined);
     return [row.id, { phone: waNumber(sale?.customerPhone), nota: sale?.transactionNumber || row.salesId }] as const;
@@ -35,8 +36,8 @@ export async function TempoDueSoonList({ page, keyword }: { page: number; keywor
   return (
     <>
       <div className="mb-6">
-        <h2 className="aj-page-title text-3xl font-bold">Nota Jatuh Tempo 3 Hari ke Depan</h2>
-        <p className="mt-2 text-sm text-slate-600">Daftar nota tempo yang jatuh tempo hari ini sampai 3 hari ke depan ({fmtDate(fromDate)} – {fmtDate(toDate)}). Hubungi customer sebelum jatuh tempo.</p>
+        <h2 className="aj-page-title text-3xl font-bold">Nota Tempo yang Perlu Ditagih</h2>
+        <p className="mt-2 text-sm text-slate-600">Nota yang sudah lewat jatuh tempo dan yang jatuh tempo hari ini sampai {fmtDate(toDate)}, belum lunas. Paling mendesak di atas.</p>
       </div>
       <form className="mb-4 flex gap-2">
         <input name="keyword" defaultValue={keyword} placeholder="Cari customer / no tempo" className="w-72 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm" />
@@ -74,7 +75,7 @@ export async function TempoDueSoonList({ page, keyword }: { page: number; keywor
                 </tr>
               );
             })}
-            {data.length === 0 && <tr><td colSpan={6} className="px-5 py-10 text-center text-slate-500">Tidak ada nota yang jatuh tempo dalam 3 hari ke depan.</td></tr>}
+            {data.length === 0 && <tr><td colSpan={6} className="px-5 py-10 text-center text-slate-500">Tidak ada nota yang lewat jatuh tempo atau jatuh tempo dalam 3 hari ke depan.</td></tr>}
           </tbody>
         </table>
         {meta.totalPages > 1 && (
