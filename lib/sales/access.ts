@@ -105,8 +105,10 @@ export async function adminHistoryView(user: Pick<CurrentUser, "role">, filters:
 }
 
 /** Detail/ubah nota untuk Admin: periode H-1, Tempo belum lunas, atau Tempo yang lunas dalam 1 hari terakhir. */
-export async function canOpenSaleInHistory(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "id" | "transactionAt" | "saleDate" | "createdAt">, now = new Date()): Promise<boolean> {
+export async function canOpenSaleInHistory(user: Pick<CurrentUser, "role">, sale: Pick<Sale, "id" | "transactionAt" | "saleDate" | "createdAt" | "approvalStatus">, now = new Date()): Promise<boolean> {
   if (!salesHistoryTodayOnly(user)) return true;
+  // Draft tetap bisa dibuka dan dilanjutkan Admin berapa pun umurnya.
+  if (sale.approvalStatus === "draft") return true;
   const tempo = await prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { status: true, updatedAt: true } }).catch(() => null);
   if (tempo) return isTempoVisibleToAdmin(tempo, now);
   return isSaleInHistoryWindow(user, sale, now);

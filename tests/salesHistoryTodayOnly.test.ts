@@ -78,3 +78,10 @@ describe("Riwayat Admin: nota lama tampil tanpa nominal", () => {
     expect(owner.isMasked({ id: "S-lama", saleDate: "2026-01-01" })).toBe(false);
   });
 });
+
+describe("Draft tidak ikut batas periode Admin", () => {
+  it("draft lama tetap bisa dibuka Admin", async () => {
+    const old = { id: "D-lama", transactionAt: "2026-11-01T03:00:00Z", saleDate: "2026-11-01", createdAt: "2026-11-01T03:00:00Z", approvalStatus: "draft" as const };
+    expect(await canOpenSaleInHistory({ role: "ADMIN" }, old as never, new Date("2026-12-14T05:00:00Z"))).toBe(true);
+  });
+});
