@@ -1,0 +1,75 @@
+name: Instance · Cek / update (ankjy, lcr)
+# Dijalankan manual. mode=cek hanya membaca versi image dan migrasi terakhir.
+# mode=update menjalankan scripts/server/update-instance.sh (backup DB, migrasi, jalankan ulang).
+# Log repo publik: tanpa password, token, nama, atau email.
+on:
+  workflow_dispatch:
+    inputs:
+      instance:
+        description: "ankjy atau lcr"
+        required: true
+        default: ankjy
+      mode:
+        description: "cek atau update"
+        required: true
+        default: cek
+permissions:
+  contents: read
+jobs:
+  instance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: cctv-production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Jalankan di VPS
+        env:
+          INSTANCE: ${{ inputs.instance }}
+          MODE: ${{ inputs.mode }}
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$INSTANCE" in ankjy|lcr) ;; *) echo "instance harus ankjy atau lcr"; exit 2 ;; esac
+          case "$MODE" in cek|update) ;; *) echo "mode harus cek atau update"; exit 2 ;; esac
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/k && chmod 600 ~/.ssh/k
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          S="ssh -i $HOME/.ssh/k -p $VPS_PORT $VPS_USER@$VPS_HOST"
+          $S "rm -rf /root/instance-update && mkdir -p /root/instance-update"
+          tar czf - scripts/server/update-instance.sh | $S "tar xzf - -C /root/instance-update"
+          $S INSTANCE="$INSTANCE" MODE="$MODE" bash -s <<'REMOTE'
+          set -euo pipefail
+          C=$(docker ps --format '{{.Names}}' | grep -i "$INSTANCE" | grep -viE 'postgres|[-_]db|redis|migrate|worker|gateway' | head -1 || true)
+          [ -n "$C" ] || { echo "Container $INSTANCE tidak ditemukan"; exit 1; }
+          echo "== Container: $C"
+          echo "Image dipakai : $(docker inspect -f '{{.Image}}' "$C" | cut -c8-19), mulai $(docker inspect -f '{{.State.StartedAt}}' "$C" | cut -c1-19) UTC"
+          echo "Image terbaru : $(docker image inspect -f '{{.Id}}' slm-app:local | cut -c8-19), dibuat $(docker image inspect -f '{{.Created}}' slm-app:local | cut -c1-19) UTC"
+          echo "SLM (mkr)     : $(docker inspect -f '{{.Image}}' slm-app | cut -c8-19)"
+          PROJECT=$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project"}}' "$C")
+          PG=$(docker ps --format '{{.Names}}' --filter "label=com.docker.compose.project=$PROJECT" | grep -iE 'postgres|[-_]db' | head -1 || true)
+          if [ -n "$PG" ]; then
+            U=$(docker exec "$PG" printenv POSTGRES_USER || echo postgres); D=$(docker exec "$PG" printenv POSTGRES_DB || echo "$U")
+            echo "== Migrasi terakhir di database $INSTANCE"
+            docker exec "$PG" psql -U "$U" -d "$D" -At -c "select migration_name, finished_at from _prisma_migrations order by finished_at desc nulls last limit 3"
+            echo "== Kolom PO ada?"
+            docker exec "$PG" psql -U "$U" -d "$D" -At -c "select column_name from information_schema.columns where column_name in ('isPreOrder','is_pre_order','dpProofUrl','dp_proof_url')"
+            echo "== Migrasi SLM yang belum dijalankan di $INSTANCE"
+            docker run --rm --entrypoint sh slm-app:local -c 'ls prisma/migrations' | grep -E '^[0-9]' > /tmp/mig-all.txt || true
+            docker exec "$PG" psql -U "$U" -d "$D" -At -c "select migration_name from _prisma_migrations where finished_at is not null" | sort > /tmp/mig-done.txt
+            sort /tmp/mig-all.txt | comm -23 - /tmp/mig-done.txt
+          fi
+          if [ "$MODE" = update ]; then
+            cd /opt/slm 2>/dev/null || cd "$(docker inspect -f '{{index .Config.Labels "com.docker.compose.project.working_dir"}}' slm-app)"
+            exec 9>/var/lock/slm-deploy.lock
+            flock -w 1200 9 || { echo "Deploy lain masih berjalan"; exit 1; }
+            CONTAINER="$C" bash /root/instance-update/scripts/server/update-instance.sh "$INSTANCE"
+          fi
+          REMOTE
