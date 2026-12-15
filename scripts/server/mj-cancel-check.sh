@@ -9,9 +9,9 @@ mjq() { docker exec -i "$MJPG" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"
 slmq() { docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -v ON_ERROR_STOP=1' ; }
 
 echo "== MJ: nota batal 60 hari terakhir per status sinkron SLM"
-echo "SELECT \"slmSyncStatus\", coalesce(\"slmCancellationStatus\",'-'), \"stockReleaseStatus\", count(*) FROM \"SalesRecord\" WHERE \"approvalStatus\"='cancelled' AND \"updatedAt\" > now() - interval '60 days' GROUP BY 1,2,3 ORDER BY 4 DESC;" | mjq | tr ',' ' '
+echo "SELECT \"slmSyncStatus\", coalesce(\"slmCancellationStatus\",'-'), \"stockReleaseStatus\", count(*), count(*) FILTER (WHERE \"slmCancellationError\" IS NOT NULL) FROM \"SalesRecord\" WHERE \"approvalStatus\"='cancelled' AND \"createdAt\" > now() - interval '60 days' GROUP BY 1,2,3 ORDER BY 4 DESC;" | mjq | tr ',' ' '
 
-echo "SELECT id, coalesce(\"transactionNumber\",''), \"slmSyncStatus\", to_char(\"updatedAt\",'MM-DD HH24:MI') FROM \"SalesRecord\" WHERE \"approvalStatus\"='cancelled' AND \"updatedAt\" > now() - interval '60 days';" | mjq > /tmp/mj-cancel.csv
+echo "SELECT id, coalesce(\"transactionNumber\",''), \"slmSyncStatus\", to_char(coalesce(\"slmCancelledAt\", \"createdAt\"),'MM-DD HH24:MI') FROM \"SalesRecord\" WHERE \"approvalStatus\"='cancelled' AND \"createdAt\" > now() - interval '60 days';" | mjq > /tmp/mj-cancel.csv
 echo "Jumlah nota batal di MJ: $(wc -l < /tmp/mj-cancel.csv)"
 
 echo "== SLM: status nota MJ yang sudah batal di MJ (per status)"
