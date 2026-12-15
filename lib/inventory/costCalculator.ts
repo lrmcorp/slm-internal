@@ -49,5 +49,6 @@ export function defaultPcsPerUnit(unit: string, pcsPerUnit?: number | null) {
   const u = unit.trim().toLowerCase();
   if (u === "lusin" || u === "dz" || u === "dozen") return 12;
   if (u === "pcs" || u === "pc" || u === "buah") return 1;
+  if (u === "gross" || u === "gros") return 144;
   return null;
 }

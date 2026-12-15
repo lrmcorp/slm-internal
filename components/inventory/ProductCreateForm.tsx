@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { defaultPcsPerUnit } from "@/lib/inventory/costCalculator";
+import { productUnitOptions } from "@/lib/inventory/units";
 import { useToast } from "@/components/ui/ToastProvider";
 import { locationLabel, type InvLocation } from "./labels";
 
@@ -55,7 +56,7 @@ export function ProductCreateForm({ locations }: { locations: InvLocation[] }) {
         {field("Nama Barang", "name")}
         {field("Kategori", "category")}
         {field("Merk", "brand")}
-        {field("Satuan", "unit")}
+        <label className="space-y-1 text-sm font-semibold"><span>Satuan</span><select className={input} value={form.unit || "Lusin"} onChange={set("unit")}>{productUnitOptions(form.unit).map((unit) => <option key={unit} value={unit}>{unit}</option>)}</select></label>
         {field("Barcode", "barcode")}
         {field(`Isi per Koli (${form.unit || "Lusin"})`, "unitsPerKoli", { inputMode: "decimal", placeholder: "mis. 60" })}
         {field("Minimum Stok", "minimumStock", { inputMode: "decimal" })}

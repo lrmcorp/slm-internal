@@ -35,6 +35,7 @@ import { useBrand } from "@/components/brand/BrandProvider";
 import { useRouter } from "next/navigation";
 import { jakartaDateTimeLocalValue, jakartaTimestampFromLocal } from "@/lib/date/jakarta";
 import { preOrderMinimumDp } from "@/lib/sales/preOrder";
+import { productUnitOptions } from "@/lib/inventory/units";
 
 const draftKey = "aneka-jaya-draft-penjualan";
 const rupiah = (value: number) =>
@@ -2889,7 +2890,12 @@ function ManualProductFields({
             <Input placeholder="Nama barang baru" {...register(`items.${index}.manualProduct.name`)} />
           </Field>
           <Field label="Satuan">
-            <Input placeholder="Lusin" {...register(`items.${index}.manualProduct.unit`)} />
+            <Select
+              value={values[index]?.manualProduct?.unit || "Lusin"}
+              onChange={(event) => setValue(`items.${index}.manualProduct.unit`, event.target.value, { shouldDirty: true })}
+            >
+              {productUnitOptions(values[index]?.manualProduct?.unit).map((unit) => <option key={unit} value={unit}>{unit}</option>)}
+            </Select>
           </Field>
           <Field label="Kategori (opsional)">
             <Input placeholder="mis. Kuku Palsu" {...register(`items.${index}.manualProduct.category`)} />
@@ -2911,7 +2917,7 @@ function ManualProductFields({
           )}
         </div>
         <p className="mt-2 text-xs text-amber-900">
-          Masuk Master Barang setelah disetujui Owner, dengan harga jual dari baris ini dan harga modal Rp0. Penjualan tetap bisa disimpan sekarang. Satuan kosong = Lusin. Stok barang baru akan minus sampai dicatat di Barang Masuk atau Stock Opname.
+          Masuk Master Barang setelah disetujui Owner, dengan harga jual dari baris ini dan harga modal Rp0. Penjualan tetap bisa disimpan sekarang. Stok barang baru akan minus sampai dicatat di Barang Masuk atau Stock Opname.
         </p>
       </div>
     );
