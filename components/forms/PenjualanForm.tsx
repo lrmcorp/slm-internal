@@ -34,7 +34,7 @@ import { EXTERNAL_ERP_NAME } from "@/lib/appBrand";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { useRouter } from "next/navigation";
 import { jakartaDateTimeLocalValue, jakartaTimestampFromLocal } from "@/lib/date/jakarta";
-import { preOrderMinimumDp } from "@/lib/sales/preOrder";
+import { PRE_ORDER_MIN_DP_PERCENT, preOrderMinimumDp } from "@/lib/sales/preOrder";
 import { productUnitOptions } from "@/lib/inventory/units";
 
 const draftKey = "aneka-jaya-draft-penjualan";
@@ -577,7 +577,7 @@ export function PenjualanForm({
     if (paymentMethod === "Tempo" && isPreOrder) {
       const minimumDp = preOrderMinimumDp(total);
       if (initialPaymentAmount < minimumDp) {
-        reasons.push(`PO: DP minimal 50% dari total (${rupiah(minimumDp)}).`);
+        reasons.push(`PO: DP minimal ${PRE_ORDER_MIN_DP_PERCENT}% dari total (${rupiah(minimumDp)}).`);
       }
       if (!dpProofUrl) {
         reasons.push("PO: Upload bukti bayar DP.");
@@ -1479,7 +1479,7 @@ export function PenjualanForm({
                 <input type="hidden" {...register("paymentMethod")} />
                 <div className="inline-flex flex-wrap border border-neutral-300 bg-white">
                   {(["Cash", "TF", "Split", "Tempo", "PO", "Other"] as const).map((method, i) => {
-                    // PO = Tempo dengan DP minimal 50% dan bukti bayar; sisa dilunasi saat barang diambil.
+                    // PO = Tempo dengan DP minimal 35% dan bukti bayar; sisa dilunasi saat barang diambil.
                     const checked = method === "PO" ? paymentMethod === "Tempo" && isPreOrder : method === "Tempo" ? paymentMethod === "Tempo" && !isPreOrder : paymentMethod === method;
                     return (
                       <label
@@ -1582,7 +1582,7 @@ export function PenjualanForm({
                     <p className="text-sm font-bold text-slate-900">{isPreOrder ? "DP PO" : "Pembayaran awal / DP"}</p>
                     <p className="mt-1 text-xs text-slate-600">
                       {isPreOrder
-                        ? `Wajib, minimal 50% dari total (${rupiah(preOrderMinimumDp(total))}), dengan bukti bayar. Sisa dilunasi saat barang diambil.`
+                        ? `Wajib, minimal ${PRE_ORDER_MIN_DP_PERCENT}% dari total (${rupiah(preOrderMinimumDp(total))}), dengan bukti bayar. Sisa dilunasi saat barang diambil.`
                         : "Opsional. Sisa pembayaran otomatis dicatat sebagai piutang Tempo."}
                     </p>
                   </div>

@@ -3,10 +3,10 @@ import { preOrderMinimumDp, preOrderProblem } from "@/lib/sales/preOrder";
 
 describe("PO dengan DP", () => {
   const base = { isPreOrder: true, paymentMethod: "Tempo", initialPaymentAmount: 500_000, dpProofUrl: "/uploads/dp.jpg" };
-  it("DP minimal 50% (dibulatkan ke atas)", () => {
-    expect(preOrderMinimumDp(1_000_001)).toBe(500_001);
+  it("DP minimal 35% (dibulatkan ke atas)", () => {
+    expect(preOrderMinimumDp(1_000_001)).toBe(350_001);
     expect(preOrderProblem(base, 1_000_000)).toBeNull();
-    expect(preOrderProblem({ ...base, initialPaymentAmount: 499_999 }, 1_000_000)).toContain("minimal 50%");
+    expect(preOrderProblem({ ...base, initialPaymentAmount: 349_999 }, 1_000_000)).toContain("minimal 35%");
   });
   it("bukti bayar wajib, DP tidak boleh sama dengan total, harus lewat alur Tempo", () => {
     expect(preOrderProblem({ ...base, dpProofUrl: "" }, 1_000_000)).toContain("bukti bayar");
