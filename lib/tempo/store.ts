@@ -140,7 +140,8 @@ function buildTempoWhere(filters: TempoReceivableFilters): Prisma.TempoReceivabl
   }
   if (filters.status) {
     if (filters.status === "overdue") {
-      and.push({ status: "open", dueDate: { lt: todayStart() } });
+      // Sama dengan kartu "Lewat jatuh tempo": semua Tempo aktif (termasuk dibayar sebagian/DP) yang jatuh temponya lewat.
+      and.push({ status: { in: ["open", "overdue", "partial_paid"] }, dueDate: { lt: todayStart() } });
     } else if (filters.status === "open") {
       and.push({ status: "open", dueDate: { gte: todayStart() } });
     } else {
@@ -171,7 +172,9 @@ function filterTempoInMemory(rows: TempoReceivable[], filters: TempoReceivableFi
       if (!haystack.includes(keyword)) return false;
     }
     if (filters.tipe && (row.tipeCodeSnapshot || row.tipeId) !== filters.tipe) return false;
-    if (filters.status && row.status !== filters.status) return false;
+    if (filters.status === "overdue") {
+      if (!["open", "overdue", "partial_paid"].includes(row.status) || row.dueDate >= todayDateString()) return false;
+    } else if (filters.status && row.status !== filters.status) return false;
     if (filters.dueFrom && row.dueDate < filters.dueFrom) return false;
     if (filters.dueTo && row.dueDate > filters.dueTo) return false;
     return true;
