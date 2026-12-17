@@ -42,11 +42,11 @@ export function sortPreOrders(rows: PreOrderRow[], status: PreOrderStatus | "sem
 type MjItem = { code: string; name: string | null; quantity: number; unit: string | null; subtotal: number };
 
 async function listMjPreOrders(status: PreOrderStatus | "semua", take: number): Promise<PreOrderRow[]> {
-  const rows = await prisma.mjPreOrder.findMany({
+  const rows = await Promise.resolve().then(() => prisma.mjPreOrder.findMany({
     where: status === "semua" ? { status: { in: ["menunggu", "lunas"] } } : { status },
     orderBy: status === "menunggu" ? [{ dueDate: "asc" }, { createdAt: "asc" }] : [{ createdAt: "desc" }],
     take
-  }).catch(() => []);
+  })).catch(() => []);
   return rows.map((row) => {
     const items = Array.isArray(row.items) ? (row.items as unknown as MjItem[]) : [];
     return {

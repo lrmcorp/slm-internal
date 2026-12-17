@@ -5,10 +5,99 @@ import { formatNotaDate } from "@/components/tempo/TempoSaleDetails";
 import { can } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 import { daysUntil, listPreOrders, type PreOrderStatus } from "@/lib/sales/preOrderList";
+import { groupPreOrdersByProduct, type PreOrderProductGroup } from "@/lib/sales/preOrderByProduct";
+import { loadKoliBySku } from "@/lib/sales/preOrderProductInfo";
 
 export const dynamic = "force-dynamic";
 
 const rupiah = (value: number) => `Rp${Math.round(value).toLocaleString("id-ID")}`;
+const qty = (value: number) => value.toLocaleString("id-ID", { maximumFractionDigits: 2 });
+
+function poHref(status: string, view: string) {
+  const params = new URLSearchParams();
+  if (status !== "menunggu") params.set("status", status);
+  if (view === "barang") params.set("lihat", "barang");
+  const query = params.toString();
+  return query ? `/penjualan/po?${query}` : "/penjualan/po";
+}
+
+function customerList(group: PreOrderProductGroup) {
+  return group.customers.map((c) => `${c.name}${c.source ? " (MJ)" : ""} ${qty(c.quantity)}`).join(" · ");
+}
+
+/** Rekap per kode barang: siapa yang pesan, total nominal, total karton. */
+function ProductView({ groups, unitLabel }: { groups: PreOrderProductGroup[]; unitLabel: (g: PreOrderProductGroup) => string }) {
+  const totalNominal = groups.reduce((sum, g) => sum + g.nominal, 0);
+  const koliKnown = groups.filter((g) => g.koli != null);
+  const totalKoli = koliKnown.reduce((sum, g) => sum + (g.koli ?? 0), 0);
+  const koliText = (g: PreOrderProductGroup) => (g.koli == null ? "– krt" : `${qty(g.koli)} krt`);
+  if (groups.length === 0) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
+        <p className="font-semibold text-slate-900">Belum ada barang PO di tab ini.</p>
+      </div>
+    );
+  }
+  return (
+    <>
+      <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
+        <span><b className="tabular-nums text-slate-900">{groups.length}</b> kode barang</span>
+        <span>Total PO <b className="tabular-nums text-slate-900">{rupiah(totalNominal)}</b></span>
+        <span>Total karton <b className="tabular-nums text-slate-900">{qty(Math.round(totalKoli * 10) / 10)}</b>{koliKnown.length < groups.length ? ` (${groups.length - koliKnown.length} barang belum ada isi per koli)` : ""}</span>
+      </p>
+
+      <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white xl:block">
+        <table className="w-full table-fixed text-sm">
+          <colgroup>
+            <col className="w-72" />
+            <col />
+            <col className="w-32" />
+            <col className="w-28" />
+            <col className="w-40" />
+          </colgroup>
+          <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-700">
+            <tr>
+              <th scope="col" className="px-4 py-2.5">Barang</th>
+              <th scope="col" className="px-3 py-2.5">Customer</th>
+              <th scope="col" className="px-3 py-2.5 text-right">Jumlah</th>
+              <th scope="col" className="px-3 py-2.5 text-right">Karton</th>
+              <th scope="col" className="px-4 py-2.5 text-right">Nominal PO</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {groups.map((g) => (
+              <tr key={g.code} className="align-top">
+                <td className="px-4 py-2.5">
+                  <p className="truncate font-semibold text-slate-900">{g.name || g.code}</p>
+                  <p className="text-xs text-slate-700"><span className="font-mono">{g.code}</span> · {g.poCount} PO</p>
+                </td>
+                <td className="px-3 py-2.5 text-slate-800">{customerList(g)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-900">{qty(g.quantity)} {unitLabel(g)}</td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{koliText(g)}</td>
+                <td className="whitespace-nowrap px-4 py-2.5 text-right font-bold tabular-nums text-slate-900">{rupiah(g.nominal)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white xl:hidden">
+        {groups.map((g) => (
+          <li key={g.code} className="px-4 py-3">
+            <div className="flex items-start justify-between gap-3">
+              <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{g.name || g.code}</p>
+              <p className="shrink-0 font-bold tabular-nums text-slate-900">{rupiah(g.nominal)}</p>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-700">
+              <span className="font-mono">{g.code}</span> · {qty(g.quantity)} {unitLabel(g)} · <b className="text-slate-900">{koliText(g)}</b> · {g.poCount} PO
+            </p>
+            <p className="mt-1 text-sm text-slate-800 [overflow-wrap:anywhere]">{customerList(g)}</p>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 /** Ringkasan barang satu baris, mis. "Kuku Pesanan +1 lainnya". */
 function itemsText(summary?: { items: { code: string; name: string | null }[] }) {
@@ -40,12 +129,17 @@ const URGENCY_STYLE: Record<Urgency | "paid", { badge: string; edge: string }> =
   paid: { badge: "bg-emerald-100 text-emerald-900 ring-emerald-300", edge: "border-l-emerald-600" }
 };
 
-export default async function PreOrderListPage({ searchParams }: { searchParams?: Promise<{ status?: string }> }) {
+export default async function PreOrderListPage({ searchParams }: { searchParams?: Promise<{ status?: string; lihat?: string }> }) {
   const user = await getCurrentUser();
   if (!can(user, "penjualan.create")) redirect("/no-access");
-  const requested = (await searchParams)?.status;
+  const params = await searchParams;
+  const requested = params?.status;
+  const view = params?.lihat === "barang" ? "barang" : "po";
   const status: PreOrderStatus | "semua" = requested === "lunas" || requested === "semua" ? requested : "menunggu";
-  const rows = await listPreOrders(status);
+  const rows = await listPreOrders(status, view === "barang" ? 500 : 100);
+  const groups = view === "barang"
+    ? groupPreOrdersByProduct(rows, await loadKoliBySku(rows.flatMap((row) => row.summary?.items.map((item) => item.code) ?? [])))
+    : [];
   const tabs: { key: typeof status; label: string }[] = [
     { key: "menunggu", label: "Menunggu" },
     { key: "lunas", label: "Lunas" },
@@ -67,7 +161,7 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
         {tabs.map((tab) => (
           <Link
             key={tab.key}
-            href={tab.key === "menunggu" ? "/penjualan/po" : `/penjualan/po?status=${tab.key}`}
+            href={poHref(tab.key, view)}
             aria-current={tab.key === status ? "page" : undefined}
             className={`flex min-h-11 items-center justify-center rounded-lg px-3 text-center text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:px-5 ${tab.key === status ? "bg-white text-slate-900 shadow-sm" : "text-slate-700 hover:bg-white/60"}`}
           >
@@ -76,6 +170,22 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
         ))}
       </nav>
 
+      <nav aria-label="Tampilan" className="mb-4 ml-0 grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 sm:ml-2 sm:inline-grid sm:w-auto">
+        {([["po", "Per PO"], ["barang", "Per barang"]] as const).map(([key, label]) => (
+          <Link
+            key={key}
+            href={poHref(status, key)}
+            aria-current={key === view ? "page" : undefined}
+            className={`flex min-h-11 items-center justify-center rounded-lg px-3 text-center text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:px-5 ${key === view ? "bg-white text-slate-900 shadow-sm" : "text-slate-700 hover:bg-white/60"}`}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+
+      {view === "barang" ? (
+        <ProductView groups={groups} unitLabel={(g) => g.unit ?? ""} />
+      ) : (<>
       {status === "menunggu" && waiting.length > 0 && (
         <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
           <span><b className="tabular-nums text-slate-900">{waiting.length}</b> menunggu</span>
@@ -192,6 +302,7 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
           </ul>
         </>
       )}
+      </>)}
     </AppShell>
   );
 }
