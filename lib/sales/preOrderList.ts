@@ -19,12 +19,61 @@ export type PreOrderRow = {
   dpProofUrl: string | null;
   createdByName: string;
   summary?: TempoSaleSummary;
+  /** "MJ" = PO dibuat di aplikasi MJ; dilunasi di MJ, di sini hanya tampil. */
+  source?: "MJ";
 };
 
 const dayKey = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(value);
 
 /** Daftar PO: yang menunggu pelunasan (deadline terdekat dulu), atau yang sudah lunas (terbaru dulu). */
 export async function listPreOrders(status: PreOrderStatus | "semua" = "menunggu", take = 100): Promise<PreOrderRow[]> {
+  const [own, mj] = await Promise.all([listOwnPreOrders(status, take), listMjPreOrders(status, take)]);
+  return sortPreOrders([...own, ...mj], status).slice(0, take);
+}
+
+/** Menunggu: deadline terdekat dulu (tanpa deadline paling bawah). Lunas/Semua: terbaru dulu. */
+export function sortPreOrders(rows: PreOrderRow[], status: PreOrderStatus | "semua") {
+  if (status === "menunggu") {
+    return rows.sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999") || a.createdAt.localeCompare(b.createdAt));
+  }
+  return rows.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+type MjItem = { code: string; name: string | null; quantity: number; unit: string | null; subtotal: number };
+
+async function listMjPreOrders(status: PreOrderStatus | "semua", take: number): Promise<PreOrderRow[]> {
+  const rows = await prisma.mjPreOrder.findMany({
+    where: status === "semua" ? { status: { in: ["menunggu", "lunas"] } } : { status },
+    orderBy: status === "menunggu" ? [{ dueDate: "asc" }, { createdAt: "asc" }] : [{ createdAt: "desc" }],
+    take
+  }).catch(() => []);
+  return rows.map((row) => {
+    const items = Array.isArray(row.items) ? (row.items as unknown as MjItem[]) : [];
+    return {
+      id: row.id,
+      transactionNumber: row.transactionNumber,
+      customerName: row.customerName,
+      customerPhone: row.customerPhone,
+      createdAt: row.createdAt.toISOString(),
+      dueDate: row.dueDate,
+      total: Number(row.total),
+      dp: Number(row.dp),
+      remaining: row.status === "lunas" ? 0 : Number(row.remaining),
+      status: row.status === "lunas" ? "lunas" : "menunggu",
+      dpProofUrl: null,
+      createdByName: row.createdByName,
+      source: "MJ" as const,
+      summary: {
+        transactionNumber: row.transactionNumber,
+        isPreOrder: true,
+        createdAt: row.createdAt.toISOString(),
+        items: items.map((item) => ({ ...item, unitPrice: item.quantity ? item.subtotal / item.quantity : 0 }))
+      }
+    };
+  });
+}
+
+async function listOwnPreOrders(status: PreOrderStatus | "semua", take: number): Promise<PreOrderRow[]> {
   const settled = { stockReleaseStatus: { in: ["released", "already_released"] } };
   const rows = await prisma.salesRecord.findMany({
     where: {

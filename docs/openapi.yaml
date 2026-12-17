@@ -1150,6 +1150,16 @@ paths:
           description: since bukan tanggal ISO.
         "401":
           description: Token MJ tidak valid.
+  /api/integrations/mj/pre-orders:
+    put:
+      summary: Salinan PO dari MJ untuk Daftar PO SLM. Upsert per id penjualan MJ; status menunggu, lunas, atau batal (batal disembunyikan dari daftar). Pelunasan tetap di MJ.
+      responses:
+        "200":
+          description: "data: { saved }"
+        "400":
+          description: Data PO tidak valid.
+        "401":
+          description: Token MJ tidak valid.
   /api/integrations/mj/invoices/{external_reference}/revise:
     post:
       summary: Revisi invoice MJ record_only setelah transaksinya diedit di MJ. Barang, total, customer, dan pembayaran mengikuti payload; jurnal penjualan dibalik lalu diposting ulang, HPP ikut rilis stok revisi, DO disinkronkan dengan barang terkirim tetap. Payload sama dikirim ulang = unchanged.

@@ -117,7 +117,7 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
                   return (
                     <tr key={row.id} className={deadline.urgency === "late" && row.status !== "lunas" ? "bg-red-50/60" : undefined}>
                       <td className="px-4 py-2.5">
-                        <p className="truncate font-semibold text-slate-900">{row.customerName}</p>
+                        <p className="truncate font-semibold text-slate-900">{row.customerName}{row.source && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 align-middle text-xs font-bold text-indigo-900">MJ</span>}</p>
                         <p className="truncate text-xs text-slate-700">
                           <span className="font-mono">{row.transactionNumber || "-"}</span> · {row.createdByName} · {itemsText(row.summary)}
                         </p>
@@ -135,9 +135,13 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
                         {row.dpProofUrl && (
                           <a href={row.dpProofUrl} target="_blank" rel="noreferrer" className="mr-3 text-sm font-semibold text-slate-800 underline underline-offset-2 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">Bukti DP</a>
                         )}
-                        <Link href={`/penjualan/${row.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
-                          {row.status === "lunas" ? "Lihat" : "Lunasi"}
-                        </Link>
+                        {row.source ? (
+                          <span className="text-sm text-slate-700">{row.status === "lunas" ? "Lunas di MJ" : "Dilunasi di MJ"}</span>
+                        ) : (
+                          <Link href={`/penjualan/${row.id}`} className="inline-flex min-h-9 items-center rounded-lg bg-brand-700 px-3 text-sm font-semibold text-white hover:bg-brand-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
+                            {row.status === "lunas" ? "Lihat" : "Lunasi"}
+                          </Link>
+                        )}
                       </td>
                     </tr>
                   );
@@ -153,9 +157,10 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
               const style = URGENCY_STYLE[row.status === "lunas" ? "paid" : deadline.urgency];
               return (
                 <li key={row.id} className={`border-l-4 ${style.edge}`}>
-                  <Link href={`/penjualan/${row.id}`} className="block px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-700 active:bg-slate-50">
+                  {row.source ? (
+                    <div className="px-4 py-3">
                     <div className="flex items-start justify-between gap-3">
-                      <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{row.customerName}</p>
+                      <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{row.customerName}{row.source && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 align-middle text-xs font-bold text-indigo-900">MJ</span>}</p>
                       <p className={`shrink-0 font-bold tabular-nums ${row.remaining > 0 ? "text-red-700" : "text-emerald-800"}`}>{rupiah(row.remaining)}</p>
                     </div>
                     <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-700">
@@ -164,8 +169,23 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
                       </span>
                       <span className={`shrink-0 rounded-full px-2 py-0.5 font-bold ring-1 ring-inset ${style.badge}`}>{row.status === "lunas" ? "Lunas" : deadline.text}</span>
                     </div>
-                    <p className="mt-0.5 text-xs text-slate-700">Total {rupiah(row.total)} · DP {rupiah(row.dp)} · <span className="font-mono">{row.transactionNumber || "-"}</span></p>
+                    <p className="mt-0.5 text-xs text-slate-700">Total {rupiah(row.total)} · DP {rupiah(row.dp)} · <span className="font-mono">{row.transactionNumber || "-"}</span>{row.source ? " · dilunasi di MJ" : ""}</p>
+                    </div>
+                  ) : (
+                  <Link href={`/penjualan/${row.id}`} className="block px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-700 active:bg-slate-50">
+                    <div className="flex items-start justify-between gap-3">
+                      <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{row.customerName}{row.source && <span className="ml-2 rounded bg-indigo-100 px-1.5 py-0.5 align-middle text-xs font-bold text-indigo-900">MJ</span>}</p>
+                      <p className={`shrink-0 font-bold tabular-nums ${row.remaining > 0 ? "text-red-700" : "text-emerald-800"}`}>{rupiah(row.remaining)}</p>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between gap-3 text-xs text-slate-700">
+                      <span className="min-w-0 truncate">
+                        Ambil {row.dueDate ? formatNotaDate(`${row.dueDate}T12:00:00+07:00`) : "-"} · {itemsText(row.summary)}
+                      </span>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 font-bold ring-1 ring-inset ${style.badge}`}>{row.status === "lunas" ? "Lunas" : deadline.text}</span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-700">Total {rupiah(row.total)} · DP {rupiah(row.dp)} · <span className="font-mono">{row.transactionNumber || "-"}</span>{row.source ? " · dilunasi di MJ" : ""}</p>
                   </Link>
+                  )}
                 </li>
               );
             })}
