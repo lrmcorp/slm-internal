@@ -79,7 +79,7 @@ export function SuratJalanMatchActions({ id, suggestions = [], matched = false, 
             {options?.map((sale) => (
               <li key={sale.id}>
                 <button type="button" disabled={busy} onClick={() => save({ saleId: sale.id })} className={choice}>
-                  <span>{sale.customerName} · {sale.items.map((item) => `${item.name || item.code} ${qty(item.quantity)}`).join(", ")}</span>
+                  <span>{sale.customerName} · {sale.items.map((item) => `${[item.code, item.name].filter(Boolean).join(" ")} ${qty(item.quantity)}`).join(", ")}</span>
                   <span className="text-xs font-normal text-slate-700">Nota {sale.transactionNumber || "-"}, {day(sale.saleDate)}</span>
                 </button>
               </li>

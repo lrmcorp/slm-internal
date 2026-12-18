@@ -5,6 +5,7 @@ import { SuratJalanMatchActions } from "@/components/suratJalan/SuratJalanMatchA
 import { SuratJalanUploader } from "@/components/suratJalan/SuratJalanUploader";
 import { getCurrentUser } from "@/lib/auth/session";
 import { prisma } from "@/lib/db/prisma";
+import { can } from "@/lib/auth/roles";
 import { canUseSuratJalan } from "@/lib/suratJalan/access";
 import { listSuratJalan, WAITING_NOTE, type SuratJalanRow, type SuratJalanStatus } from "@/lib/suratJalan/store";
 
@@ -21,7 +22,7 @@ const STATUS: Record<SuratJalanStatus, { text: string; badge: string; edge: stri
 };
 const WAITING_STYLE = { text: "Menunggu nota", badge: "bg-sky-100 text-sky-900 ring-sky-300", edge: "border-l-sky-600" };
 
-function SuratJalanItem({ row, highlight = false }: { row: SuratJalanRow; highlight?: boolean }) {
+function SuratJalanItem({ row, highlight = false, canOpenSale }: { row: SuratJalanRow; highlight?: boolean; canOpenSale: boolean }) {
   const waiting = row.status !== "cocok" && row.matchNote === WAITING_NOTE;
   const style = waiting ? WAITING_STYLE : STATUS[row.status];
   return (
@@ -42,9 +43,13 @@ function SuratJalanItem({ row, highlight = false }: { row: SuratJalanRow; highli
         </p>
         {row.sale ? (
           <div className="mt-1 flex flex-wrap items-center gap-x-3 text-sm">
-            <Link href={`/penjualan/${row.sale.id}`} className="font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700">
-              Nota {row.sale.transactionNumber || "-"} · {row.sale.customerName} · {day(row.sale.saleDate)}
-            </Link>
+            {canOpenSale ? (
+              <Link href={`/penjualan/${row.sale.id}`} className="font-semibold text-slate-900 underline underline-offset-2 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700">
+                Nota {row.sale.transactionNumber || "-"} · {row.sale.customerName} · {day(row.sale.saleDate)}
+              </Link>
+            ) : (
+              <span className="font-semibold text-slate-900">Nota {row.sale.transactionNumber || "-"} · {row.sale.customerName} · {day(row.sale.saleDate)}</span>
+            )}
             {row.confirmedByName && <span className="text-xs text-slate-700">dipilih {row.confirmedByName}</span>}
             <SuratJalanMatchActions id={row.id} matched />
           </div>
@@ -57,7 +62,7 @@ function SuratJalanItem({ row, highlight = false }: { row: SuratJalanRow; highli
               suggestions={row.suggestions.map((s) => ({
                 id: s.id,
                 score: s.score,
-                label: `${s.customerName} · ${s.items.map((item) => `${item.name || item.code} ${qty(item.quantity)}`).join(", ")}`,
+                label: `${s.customerName} · ${s.items.map((item) => `${[item.code, item.name].filter(Boolean).join(" ")} ${qty(item.quantity)}`).join(", ")}`,
                 detail: `Nota ${s.transactionNumber || "-"}, ${day(s.saleDate)}`
               }))}
             />
@@ -76,6 +81,8 @@ function itemsLine(row: SuratJalanRow) {
 export default async function SuratJalanPage({ searchParams }: { searchParams?: Promise<{ status?: string; baru?: string }> }) {
   const user = await getCurrentUser();
   if (!canUseSuratJalan(user)) redirect("/no-access");
+  // Admin dan tim packing tidak membuka detail nota (ada nominal rupiah); cukup nomor nota dan customer.
+  const canOpenSale = Boolean(user) && user!.role !== "ADMIN" && can(user!, "penjualan.create");
   const params = await searchParams;
   const requested = params?.status;
   const filter: SuratJalanStatus | "semua" = requested === "cocok" || requested === "semua" ? requested : "perlu_cek";
@@ -105,7 +112,7 @@ export default async function SuratJalanPage({ searchParams }: { searchParams?: 
             {fresh.sale ? "Foto barusan sudah cocok dengan nota ini" : "Foto barusan: pilih nota penjualannya"}
           </h3>
           <ul className="overflow-hidden rounded-xl border-2 border-amber-400 bg-white">
-            <SuratJalanItem row={fresh} highlight />
+            <SuratJalanItem row={fresh} highlight canOpenSale={canOpenSale} />
           </ul>
         </section>
       )}
@@ -130,7 +137,7 @@ export default async function SuratJalanPage({ searchParams }: { searchParams?: 
         </div>
       ) : (
         <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-          {rows.filter((row) => row.id !== fresh?.id).map((row) => <SuratJalanItem key={row.id} row={row} />)}
+          {rows.filter((row) => row.id !== fresh?.id).map((row) => <SuratJalanItem key={row.id} row={row} canOpenSale={canOpenSale} />)}
         </ul>
       )}
     </AppShell>
