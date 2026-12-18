@@ -1162,7 +1162,7 @@ paths:
           description: Tidak punya akses.
   /api/surat-jalan/penjualan:
     get:
-      summary: Penjualan 7 hari terakhir yang belum punya surat jalan, untuk dipilih manual. Query q (customer, no. nota, barang) dan sj (id surat jalan yang sedang dipilih).
+      summary: Penjualan sejak hari surat jalan difoto sampai hari ini yang belum punya surat jalan, untuk dipilih manual. Query q (customer, no. nota, barang) dan sj (id surat jalan yang sedang dipilih).
       responses:
         "200":
           description: "data: [{ id, transactionNumber, customerName, saleDate, items }]"

@@ -75,7 +75,7 @@ export function SuratJalanMatchActions({ id, suggestions = [], matched = false, 
           />
           <ul className="mt-2 max-h-72 space-y-1.5 overflow-y-auto">
             {options === null && <li className="px-1 text-sm text-slate-700">Memuat penjualan…</li>}
-            {options?.length === 0 && <li className="px-1 text-sm text-slate-700">Tidak ada penjualan 7 hari terakhir yang cocok dengan pencarian.</li>}
+            {options?.length === 0 && <li className="px-1 text-sm text-slate-700">Tidak ada penjualan hari ini yang belum punya surat jalan.</li>}
             {options?.map((sale) => (
               <li key={sale.id}>
                 <button type="button" disabled={busy} onClick={() => save({ saleId: sale.id })} className={choice}>

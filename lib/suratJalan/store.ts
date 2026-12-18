@@ -9,10 +9,13 @@ export type SuratJalanStatus = "cocok" | "perlu_cek" | "gagal_baca";
 const dayKey = (value: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(value);
 const shiftDay = (day: string, delta: number) => new Date(Date.parse(`${day}T00:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10);
 
-/** Penjualan di sekitar tanggal surat jalan (−2..+2 hari WIB). */
-export async function loadCandidateSales(refDate: string): Promise<CandidateSale[]> {
-  const from = new Date(`${shiftDay(refDate, -2)}T00:00:00+07:00`);
-  const to = new Date(`${shiftDay(refDate, 3)}T00:00:00+07:00`);
+/**
+ * Penjualan dari hari surat jalan difoto sampai hari ini (WIB). Nota dari hari
+ * sebelumnya tidak ditawarkan, karena barang toko bawah diambil di hari yang sama.
+ */
+export async function loadCandidateSales(fromDay: string, toDay: string = fromDay): Promise<CandidateSale[]> {
+  const from = new Date(`${fromDay}T00:00:00+07:00`);
+  const to = new Date(`${shiftDay(toDay < fromDay ? fromDay : toDay, 1)}T00:00:00+07:00`);
   const sales = await prisma.salesRecord.findMany({
     where: { saleDate: { gte: from, lt: to }, approvalStatus: { in: ["approved", "pending_approval"] } },
     take: 800,
@@ -67,7 +70,7 @@ export async function createSuratJalan(file: File, user: { id: string; name: str
     return prisma.suratJalanBawah.create({ data: { ...base, status: "gagal_baca", items: [], matchNote: reading.success ? "Barang di foto tidak terbaca." : "AI gagal membaca foto." } });
   }
   const { notaNumber, notaDate, items, total } = reading.data;
-  const refDate = notaDate ?? dayKey(new Date());
+  const refDate = dayKey(new Date());
   const best = findBestSale(items, await loadCandidateSales(refDate), refDate, await takenSaleIds());
   return prisma.suratJalanBawah.create({
     data: {
@@ -116,8 +119,8 @@ export async function listSuratJalan(filter: SuratJalanStatus | "semua", take = 
   const taken = needCheck.length ? await takenSaleIds() : new Set<string>();
   const candidatesByDay = new Map<string, Promise<CandidateSale[]>>();
   const suggestionsFor = async (row: (typeof rows)[number]) => {
-    const refDate = row.notaDate ?? dayKey(row.createdAt);
-    if (!candidatesByDay.has(refDate)) candidatesByDay.set(refDate, loadCandidateSales(refDate).catch(() => []));
+    const refDate = dayKey(row.createdAt);
+    if (!candidatesByDay.has(refDate)) candidatesByDay.set(refDate, loadCandidateSales(refDate, dayKey(new Date())).catch(() => []));
     const items = row.items as unknown as SuratJalanItem[];
     return (await candidatesByDay.get(refDate)!)
       .filter((sale) => !taken.has(sale.id))
@@ -151,13 +154,11 @@ export async function countUnmatchedSuratJalan() {
   return prisma.suratJalanBawah.count({ where: { status: { not: "cocok" } } });
 }
 
-/** Penjualan 7 hari terakhir untuk dipilih manual; cari nama customer, nomor nota, atau nama barang. */
+/** Penjualan sejak hari surat jalan difoto sampai hari ini yang belum punya surat jalan; cari nama customer, nomor nota, atau nama barang. */
 export async function searchSalesForSuratJalan(query: string, exceptSuratJalanId?: string) {
   const today = dayKey(new Date());
-  const candidates = await loadCandidateSales(today).catch(() => []);
-  const older = await loadCandidateSales(shiftDay(today, -5)).catch(() => []);
-  const seen = new Set<string>();
-  const all = [...candidates, ...older].filter((sale) => (seen.has(sale.id) ? false : (seen.add(sale.id), true)));
+  const row = exceptSuratJalanId ? await prisma.suratJalanBawah.findUnique({ where: { id: exceptSuratJalanId }, select: { createdAt: true } }) : null;
+  const all = await loadCandidateSales(row ? dayKey(row.createdAt) : today, today).catch(() => []);
   const taken = await takenSaleIds(exceptSuratJalanId);
   const q = query.trim().toLowerCase();
   return all
@@ -183,8 +184,9 @@ export async function setSuratJalanMatch(id: string, input: { saleId?: string | 
     saleId = sale.id;
   }
   if (saleId) {
-    const exists = await prisma.salesRecord.findUnique({ where: { id: saleId }, select: { id: true } });
+    const exists = await prisma.salesRecord.findUnique({ where: { id: saleId }, select: { id: true, saleDate: true } });
     if (!exists) throw new SuratJalanError("Penjualan tidak ditemukan.", 404);
+    if (dayKey(exists.saleDate) < dayKey(row.createdAt)) throw new SuratJalanError("Nota ini dari hari sebelum surat jalan difoto. Pilih penjualan hari ini.", 422);
     if ((await takenSaleIds(id)).has(saleId)) throw new SuratJalanError("Nota penjualan ini sudah dipasangkan dengan surat jalan lain.", 409);
   }
   return prisma.suratJalanBawah.update({

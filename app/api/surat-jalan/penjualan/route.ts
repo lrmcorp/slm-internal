@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { canUseSuratJalan } from "@/lib/suratJalan/access";
 import { searchSalesForSuratJalan } from "@/lib/suratJalan/store";
 
-/** Daftar penjualan 7 hari terakhir yang belum punya surat jalan, untuk dipilih manual. */
+/** Penjualan sejak hari surat jalan difoto sampai hari ini yang belum punya surat jalan, untuk dipilih manual. */
 export async function GET(request: Request) {
   const user = await getCurrentUser();
   if (!canUseSuratJalan(user)) return NextResponse.json({ success: false, message: "Tidak punya akses Surat Jalan." }, { status: 403 });
