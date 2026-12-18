@@ -101,9 +101,9 @@ export type SuratJalanRow = {
   suggestions: (CandidateSale & { score: number })[];
 };
 
-export async function listSuratJalan(filter: SuratJalanStatus | "semua", take = 60): Promise<SuratJalanRow[]> {
+export async function listSuratJalan(filter: SuratJalanStatus | "semua", take = 60, onlyId?: string): Promise<SuratJalanRow[]> {
   const rows = await prisma.suratJalanBawah.findMany({
-    where: filter === "semua" ? {} : filter === "perlu_cek" ? { status: { in: ["perlu_cek", "gagal_baca"] } } : { status: filter },
+    where: onlyId ? { id: onlyId } : filter === "semua" ? {} : filter === "perlu_cek" ? { status: { in: ["perlu_cek", "gagal_baca"] } } : { status: filter },
     orderBy: { createdAt: "desc" },
     take
   });
@@ -112,7 +112,7 @@ export async function listSuratJalan(filter: SuratJalanStatus | "semua", take = 
     ? await prisma.salesRecord.findMany({ where: { id: { in: saleIds } }, select: { id: true, transactionNumber: true, customerName: true, saleDate: true } })
     : [];
   const saleById = new Map(sales.map((sale) => [sale.id, { ...sale, saleDate: dayKey(sale.saleDate) }]));
-  const needCheck = rows.filter((row) => row.status === "perlu_cek");
+  const needCheck = rows.filter((row) => row.status !== "cocok");
   const taken = needCheck.length ? await takenSaleIds() : new Set<string>();
   const candidatesByDay = new Map<string, Promise<CandidateSale[]>>();
   const suggestionsFor = async (row: (typeof rows)[number]) => {
@@ -139,14 +139,43 @@ export async function listSuratJalan(filter: SuratJalanStatus | "semua", take = 
     uploadedByName: row.uploadedByName,
     createdAt: row.createdAt.toISOString(),
     sale: row.matchedSaleId ? saleById.get(row.matchedSaleId) ?? null : null,
-    suggestions: row.status === "perlu_cek" ? await suggestionsFor(row) : []
+    suggestions: row.status !== "cocok" && row.items && (row.items as unknown[]).length ? await suggestionsFor(row) : []
   })));
 }
 
 /** Pasangkan manual ke nomor nota penjualan, atau lepas pasangan (saleId null). */
-export async function setSuratJalanMatch(id: string, input: { saleId?: string | null; transactionNumber?: string | null }, user: { name: string }) {
+export const WAITING_NOTE = "Menunggu penjualan dibuat. Pilih notanya setelah penjualan diinput.";
+
+/** Jumlah surat jalan yang belum dipasangkan ke nota (untuk peringatan Admin). */
+export async function countUnmatchedSuratJalan() {
+  return prisma.suratJalanBawah.count({ where: { status: { not: "cocok" } } });
+}
+
+/** Penjualan 7 hari terakhir untuk dipilih manual; cari nama customer, nomor nota, atau nama barang. */
+export async function searchSalesForSuratJalan(query: string, exceptSuratJalanId?: string) {
+  const today = dayKey(new Date());
+  const candidates = await loadCandidateSales(today).catch(() => []);
+  const older = await loadCandidateSales(shiftDay(today, -5)).catch(() => []);
+  const seen = new Set<string>();
+  const all = [...candidates, ...older].filter((sale) => (seen.has(sale.id) ? false : (seen.add(sale.id), true)));
+  const taken = await takenSaleIds(exceptSuratJalanId);
+  const q = query.trim().toLowerCase();
+  return all
+    .filter((sale) => !taken.has(sale.id))
+    .filter((sale) => !q || [sale.customerName, sale.transactionNumber ?? "", ...sale.items.map((item) => `${item.name ?? ""} ${item.code}`)].some((text) => text.toLowerCase().includes(q)))
+    .sort((a, b) => b.saleDate.localeCompare(a.saleDate))
+    .slice(0, 15);
+}
+
+export async function setSuratJalanMatch(id: string, input: { saleId?: string | null; transactionNumber?: string | null; waiting?: boolean }, user: { name: string }) {
   const row = await prisma.suratJalanBawah.findUnique({ where: { id } });
   if (!row) throw new SuratJalanError("Surat jalan tidak ditemukan.", 404);
+  if (input.waiting) {
+    return prisma.suratJalanBawah.update({
+      where: { id },
+      data: { matchedSaleId: null, status: row.items && (row.items as unknown[]).length ? "perlu_cek" : row.status, matchNote: WAITING_NOTE, confirmedAt: null, confirmedByName: null }
+    });
+  }
   let saleId = input.saleId ?? null;
   if (!saleId && input.transactionNumber?.trim()) {
     const sale = await prisma.salesRecord.findFirst({ where: { transactionNumber: { equals: input.transactionNumber.trim(), mode: "insensitive" } }, select: { id: true } });

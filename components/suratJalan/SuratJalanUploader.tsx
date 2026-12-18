@@ -29,6 +29,7 @@ export function SuratJalanUploader() {
     if (!files?.length) return;
     const list = Array.from(files);
     const counts = { cocok: 0, cek: 0, gagal: 0 };
+    let lastId: string | null = null;
     setResult(null);
     for (let index = 0; index < list.length; index += 1) {
       const original = list[index];
@@ -37,6 +38,7 @@ export function SuratJalanUploader() {
       form.append("file", await shrink(original));
       const response = await fetch("/api/surat-jalan", { method: "POST", body: form }).catch(() => null);
       const body = await response?.json().catch(() => null);
+      if (response?.ok && body?.success) lastId = body.data.id;
       if (!response?.ok || !body?.success) counts.gagal += 1;
       else if (body.data.status === "cocok") counts.cocok += 1;
       else counts.cek += 1;
@@ -45,6 +47,9 @@ export function SuratJalanUploader() {
     if (input.current) input.current.value = "";
     const parts = [counts.cocok && `${counts.cocok} cocok`, counts.cek && `${counts.cek} perlu dicek`, counts.gagal && `${counts.gagal} gagal diunggah`].filter(Boolean);
     setResult({ tone: counts.gagal ? "error" : counts.cek ? "warn" : "ok", text: `Tersimpan: ${parts.join(", ")}.` });
+    // Satu foto: langsung tampilkan untuk dipilih notanya. Beberapa foto: buka tab Perlu dicek.
+    if (list.length === 1 && lastId) router.push(`/penjualan/surat-jalan?baru=${lastId}`);
+    else router.push("/penjualan/surat-jalan");
     router.refresh();
   }
 

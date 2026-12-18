@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db/prisma";
 import { can, type Role, type RoleSubject } from "@/lib/auth/roles";
 import { getTempoMetricsSummary } from "@/lib/tempo/store";
+import { canUseSuratJalan } from "@/lib/suratJalan/access";
 
 export type NavBadge = { count: number; title: string };
 export type NavBadges = Partial<Record<string, NavBadge>>;
@@ -19,10 +20,12 @@ export async function getNavBadges(role: RoleSubject): Promise<NavBadges> {
   const badges: NavBadges = {};
   const canTempo = can(role, "tempo.view");
   const canTempoDue = can(role, "tempo.view_due");
-  const [openDo, tempo] = await Promise.all([
+  const [openDo, tempo, suratJalan] = await Promise.all([
     can(role, "do.view") ? safe(() => prisma.deliveryOrder.count({ where: { status: { not: "selesai" }, salesRecord: { approvalStatus: { not: "cancelled" } } } })) : null,
-    canTempo || canTempoDue ? safe(() => getTempoMetricsSummary({})) : null
+    canTempo || canTempoDue ? safe(() => getTempoMetricsSummary({})) : null,
+    canUseSuratJalan(role) ? safe(() => prisma.suratJalanBawah.count({ where: { status: { not: "cocok" } } })) : null
   ]);
+  if (suratJalan) badges["surat-jalan"] = { count: suratJalan, title: `${suratJalan} foto surat jalan belum dipilih notanya` };
   if (openDo) badges.do = { count: openDo, title: `${openDo} Delivery Order belum selesai` };
   if (tempo) {
     // Admin dan Owner sama-sama melihat nota lewat jatuh tempo dan jatuh tempo <= 3 hari.

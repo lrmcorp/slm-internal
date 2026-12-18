@@ -8,6 +8,7 @@ import { shouldShowDemoLogout } from "@/lib/auth/demoUi";
 import { resolveAuthProvider } from "@/lib/auth/request";
 import { getUserProfile } from "@/lib/users/profile";
 import { getNavBadges } from "@/lib/layout/navBadges";
+import { SuratJalanWarning } from "@/components/suratJalan/SuratJalanWarning";
 
 export async function AppShell({ children }: { children: ReactNode }) {
   const user = await getCurrentUser();
@@ -20,6 +21,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
       <main className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
         <Header user={profile} showDemoLogout={shouldShowDemoLogout()} showLogout={provider === "local_credentials" || provider === "anika_erp"} />
         <SectionTabs role={{ role: user.role, extraRoles: user.extraRoles ?? [] }} />
+        {badges["surat-jalan"] && <SuratJalanWarning count={badges["surat-jalan"].count} />}
         {children}
       </main>
     </div>

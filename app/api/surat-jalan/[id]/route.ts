@@ -6,7 +6,9 @@ import { setSuratJalanMatch, SuratJalanError } from "@/lib/suratJalan/store";
 
 const bodySchema = z.object({
   saleId: z.string().trim().min(1).max(100).nullable().optional(),
-  transactionNumber: z.string().trim().max(100).nullable().optional()
+  transactionNumber: z.string().trim().max(100).nullable().optional(),
+  /** Penjualannya belum dibuat: foto digantung dan Admin diingatkan. */
+  waiting: z.boolean().optional()
 });
 
 /** Pasangkan surat jalan ke penjualan (saleId atau nomor nota), atau lepas dengan saleId null. */
