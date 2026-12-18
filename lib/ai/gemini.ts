@@ -4,6 +4,8 @@ export type GeminiOptions = {
   responseMimeType?: string;
   responseSchema?: Record<string, any>;
   timeoutMs?: number;
+  /** Gambar yang ikut dibaca model (base64 tanpa prefix data:). */
+  images?: { mimeType: string; data: string }[];
 };
 
 export async function generateGeminiJson<T = any>(
@@ -24,7 +26,10 @@ export async function generateGeminiJson<T = any>(
   const requestBody: Record<string, any> = {
     contents: [
       {
-        parts: [{ text: prompt }]
+        parts: [
+          ...(options.images ?? []).map((image) => ({ inlineData: { mimeType: image.mimeType, data: image.data } })),
+          { text: prompt }
+        ]
       }
     ],
     generationConfig: {

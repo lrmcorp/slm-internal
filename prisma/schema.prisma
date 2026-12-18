@@ -1673,3 +1673,30 @@ model MjPreOrder {
 
   @@index([status, dueDate])
 }
+
+/// Foto surat jalan / nota manual dari toko bawah (usaha lain), dibaca AI lalu dicocokkan ke penjualan.
+model SuratJalanBawah {
+  id               String    @id @default(cuid())
+  photoUrl         String
+  /// cocok | perlu_cek | gagal_baca
+  status           String
+  notaNumber       String?
+  /// Tanggal di nota (YYYY-MM-DD), bila terbaca.
+  notaDate         String?
+  /// [{ name, quantity, unit }]
+  items            Json
+  total            Decimal?  @db.Decimal(18, 2)
+  matchedSaleId    String?
+  /// 0..1, kemiripan barang & jumlah dengan penjualan terpilih.
+  matchScore       Float?
+  matchNote        String?
+  confirmedAt      DateTime?
+  confirmedByName  String?
+  uploadedById     String
+  uploadedByName   String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([status, createdAt])
+  @@index([matchedSaleId])
+}

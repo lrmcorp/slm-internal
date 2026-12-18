@@ -15,6 +15,7 @@ const PROTECTED: Array<{ path: string; permission: Parameters<typeof can>[1] | P
   { path: "/erp-sync", permission: "erp_sync.retry" },
   { path: "/approval", permission: "approval.view" },
   { path: "/tempo", permission: ["tempo.view", "tempo.view_due"] },
+  { path: "/penjualan/surat-jalan", permission: ["penjualan.create", "do.process"] },
   { path: "/penjualan", permission: "penjualan.create" },
   { path: "/kas-bank", permission: "cashbank.manage" },
   { path: "/pengeluaran/input", permission: "pengeluaran.create" },

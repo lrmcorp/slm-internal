@@ -23,6 +23,7 @@ describe("global navigation", () => {
     expect(visibleNavLinks("ADMIN").map((link) => [link.href, link.label])).toEqual([
       ["/penjualan", "Riwayat Penjualan"],
       ["/penjualan/po", "Daftar PO"],
+      ["/penjualan/surat-jalan", "Surat Jalan Bawah"],
       ["/penjualan/draft", "Draft Penjualan"],
       ["/delivery-orders", "Delivery Order (DO)"],
       ["/pengeluaran/cepat", "Uang Kecil"],
@@ -38,6 +39,7 @@ describe("global navigation", () => {
 
   it("shows Delivery Order plus stock & mutasi menus to Petugas DO / packing (DELIVERY_DRIVER)", () => {
     expect(visibleNavLinks("DELIVERY_DRIVER").map((link) => [link.href, link.label])).toEqual([
+      ["/penjualan/surat-jalan", "Surat Jalan Bawah"],
       ["/delivery-orders", "Delivery Order (DO)"],
       ["/inventory", "Stok Gudang & Toko"],
       ["/inventory/permintaan-gudang", "Terjual dari Gudang"],

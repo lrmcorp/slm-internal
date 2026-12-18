@@ -1150,6 +1150,32 @@ paths:
           description: since bukan tanggal ISO.
         "401":
           description: Token MJ tidak valid.
+  /api/surat-jalan:
+    post:
+      summary: Unggah satu foto surat jalan toko bawah (multipart field file, gambar). AI membaca barang dan jumlah, lalu mencocokkan ke penjualan sekitar tanggal nota. Admin dan tim packing.
+      responses:
+        "201":
+          description: "data: { id, status: cocok|perlu_cek|gagal_baca }"
+        "400":
+          description: Foto tidak ada atau bukan gambar.
+        "403":
+          description: Tidak punya akses.
+  /api/surat-jalan/{id}:
+    patch:
+      summary: Pasangkan surat jalan ke penjualan (saleId atau transactionNumber), atau lepas dengan saleId null.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "data: { id, status }"
+        "404":
+          description: Surat jalan atau nota penjualan tidak ditemukan.
+        "409":
+          description: Nota penjualan sudah dipasangkan dengan surat jalan lain.
   /api/integrations/mj/pre-orders:
     put:
       summary: Salinan PO dari MJ untuk Daftar PO SLM. Upsert per id penjualan MJ; status menunggu, lunas, atau batal (batal disembunyikan dari daftar). Pelunasan tetap di MJ.
