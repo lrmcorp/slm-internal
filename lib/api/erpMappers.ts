@@ -177,6 +177,7 @@ export function toProductListItem(product: Product): ProductListItem {
     uomId: product.uomId,
     sellingPrice: product.sellingPrice,
     minimumStock: product.minimumStock,
+    unitsPerKoli: product.unitsPerKoli,
     isActive: product.isActive,
     updatedAt: product.updatedAt,
     stockSummary: product.stockSummary,

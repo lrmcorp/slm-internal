@@ -11,7 +11,7 @@ export async function listCatalogProducts(options: { activeOnly?: boolean } = {}
     const rows = await prisma.inventoryProduct.findMany({
       where: options.activeOnly ? { isActive: true } : undefined,
       orderBy: { name: "asc" },
-      select: { id: true, sku: true, name: true, category: true, unit: true, costPrice: true, sellingPrice: true, isActive: true, updatedAt: true, erpProductId: true, minimumStock: true }
+      select: { id: true, sku: true, name: true, category: true, unit: true, costPrice: true, sellingPrice: true, isActive: true, updatedAt: true, erpProductId: true, minimumStock: true, unitsPerKoli: true }
     });
     return {
       success: true,
@@ -25,6 +25,7 @@ export async function listCatalogProducts(options: { activeOnly?: boolean } = {}
         costPrice: Number(p.costPrice),
         sellingPrice: Number(p.sellingPrice),
         minimumStock: Number(p.minimumStock),
+        unitsPerKoli: p.unitsPerKoli == null ? null : Number(p.unitsPerKoli),
         isActive: p.isActive,
         updatedAt: p.updatedAt.toISOString()
       }))

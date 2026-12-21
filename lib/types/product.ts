@@ -23,6 +23,8 @@ export type Product = {
   brand?: string;
   initialStock?: number | null;
   minimumStock?: number | null;
+  /** Isi per koli (satuan barang per koli) dari Master Barang SLM. */
+  unitsPerKoli?: number | null;
   warehouse?: string | null;
   rack?: string;
   isActive: boolean | null;
@@ -37,7 +39,7 @@ export type Product = {
   dataQualityWarnings?: string[];
 };
 
-export type ProductListItem = Pick<Product, "id" | "productId" | "code" | "name" | "category" | "sellingPrice" | "minimumStock" | "isActive" | "updatedAt" | "stockSummary" | "stockBreakdown" | "dataQualityWarnings"> & {
+export type ProductListItem = Pick<Product, "id" | "productId" | "code" | "name" | "category" | "sellingPrice" | "minimumStock" | "unitsPerKoli" | "isActive" | "updatedAt" | "stockSummary" | "stockBreakdown" | "dataQualityWarnings"> & {
   unit?: Product["unit"];
   uomId?: Product["uomId"];
 };

@@ -271,6 +271,8 @@ export function PenjualanForm({
   const [products, setProducts] = useState<Product[]>([]);
   const [stocks, setStocks] = useState<StockItem[]>([]);
   const [productQuery, setProductQuery] = useState("");
+  /** Isian koli yang sedang diketik per baris (kunci: id baris). Kosong = tampilkan qty ÷ isi per koli. */
+  const [koliDraft, setKoliDraft] = useState<Record<string, string>>({});
   const [productState, setProductState] = useState<ProductState>({
     status: "loading",
   });
@@ -1731,8 +1733,9 @@ export function PenjualanForm({
               onRetry={refreshProducts}
             />
             <StockDependencyState state={stockState} />
-            <div className="hidden grid-cols-[minmax(160px,1fr)_64px_112px_112px_104px_56px] gap-2 border-b border-neutral-200 bg-neutral-50 px-5 py-2.5 text-xs font-semibold text-neutral-600 md:grid sm:px-6">
+            <div className="hidden grid-cols-[minmax(160px,1fr)_72px_64px_112px_112px_104px_56px] gap-2 border-b border-neutral-200 bg-neutral-50 px-5 py-2.5 text-xs font-semibold text-neutral-600 md:grid sm:px-6">
               <span>Barang</span>
+              <span>Koli</span>
               <span>Qty</span>
               <span>Harga satuan</span>
               <span>Diskon</span>
@@ -1754,6 +1757,11 @@ export function PenjualanForm({
                     ? "Pilih barang dari hasil pencarian."
                     : undefined;
                 const quantity = Number(values[index]?.quantity || 0);
+                const perKoli = mode === "manual" ? null : selected?.product.unitsPerKoli && selected.product.unitsPerKoli > 0 ? selected.product.unitsPerKoli : null;
+                const koliValue = koliDraft[field.id] ?? (perKoli && quantity > 0 ? String(Math.round((quantity / perKoli) * 100) / 100) : "");
+                const koliBreakdown = perKoli && quantity >= perKoli
+                  ? `${Math.floor(quantity / perKoli)} koli${quantity % perKoli ? ` + ${formatNumber(Math.round((quantity % perKoli) * 100) / 100)}` : ""}`
+                  : null;
                 const selectedStock = selected?.stockRows.find(
                   (row) =>
                     row.warehouseId === values[index]?.warehouseId &&
@@ -1856,10 +1864,10 @@ export function PenjualanForm({
                       type="hidden"
                       {...register(`items.${index}.productInputMode`)}
                     />
-                    <div className="grid grid-cols-3 gap-2 md:grid-cols-[minmax(160px,1fr)_64px_112px_112px_104px_56px] md:items-start">
+                    <div className="grid grid-cols-6 gap-2 md:grid-cols-[minmax(160px,1fr)_72px_64px_112px_112px_104px_56px] md:items-start">
                       <Field
                         compact
-                        className="col-span-3 md:col-span-1"
+                        className="col-span-6 md:col-span-1"
                         label="Barang"
                         error={
                           errors.items?.[index]?.productRef?.message ||
@@ -2067,6 +2075,33 @@ export function PenjualanForm({
                       </Field>
                       <Field
                         compact
+                        className="col-span-2 md:col-span-1"
+                        label={perKoli ? `Koli (isi ${formatNumber(perKoli)})` : "Koli"}
+                      >
+                        <Input
+                          type="number"
+                          inputMode="decimal"
+                          min="0"
+                          step="any"
+                          disabled={!perKoli}
+                          placeholder={perKoli ? "0" : "–"}
+                          title={perKoli ? `1 koli = ${formatNumber(perKoli)} ${selected?.unit ?? ""}`.trim() : "Isi per koli belum diatur di Master Barang"}
+                          value={koliValue}
+                          onChange={(event) => {
+                            const typed = event.target.value;
+                            setKoliDraft((prev) => ({ ...prev, [field.id]: typed }));
+                            const koli = Number(typed.replace(",", "."));
+                            if (perKoli && typed.trim() !== "" && Number.isFinite(koli) && koli >= 0) {
+                              setValue(`items.${index}.quantity`, Math.round(koli * perKoli * 100) / 100, { shouldDirty: true, shouldValidate: true });
+                            }
+                          }}
+                          onBlur={() => setKoliDraft((prev) => { const next = { ...prev }; delete next[field.id]; return next; })}
+                        />
+                        {perKoli ? <span className="mt-0.5 hidden text-[11px] font-normal text-slate-500 md:block">isi {formatNumber(perKoli)}</span> : null}
+                      </Field>
+                      <Field
+                        compact
+                        className="col-span-2 md:col-span-1"
                         label="Qty"
                         error={errors.items?.[index]?.quantity?.message}
                       >
@@ -2076,11 +2111,14 @@ export function PenjualanForm({
                           step="1"
                           {...register(`items.${index}.quantity`, {
                             valueAsNumber: true,
+                            onChange: () => setKoliDraft((prev) => { const next = { ...prev }; delete next[field.id]; return next; }),
                           })}
                         />
+                        {koliBreakdown && <span className="mt-0.5 block text-[11px] font-normal text-slate-500">{koliBreakdown}</span>}
                       </Field>
                       <Field
                         compact
+                        className="col-span-2 md:col-span-1"
                         label="Harga satuan"
                         error={errors.items?.[index]?.unitPrice?.message}
                       >
@@ -2107,6 +2145,7 @@ export function PenjualanForm({
                       </Field>
                       <Field
                         compact
+                        className="col-span-2 md:col-span-1"
                         label="Diskon"
                         error={errors.items?.[index]?.discount?.message}
                       >
@@ -2121,13 +2160,13 @@ export function PenjualanForm({
                           }}
                         />
                       </Field>
-                      <div className="col-span-2 flex items-baseline justify-between gap-2 self-center md:col-span-1 md:block md:self-auto md:pt-2.5 md:text-right">
+                      <div className="col-span-3 flex items-baseline justify-between gap-2 self-center md:col-span-1 md:block md:self-auto md:pt-2.5 md:text-right">
                         <span className="text-sm font-medium text-slate-700 md:sr-only">Subtotal</span>
                         <span className="text-sm font-semibold tabular-nums">
                           {rupiah(itemNetTotal(values[index] || {}))}
                         </span>
                       </div>
-                      <div className="text-right md:pt-0.5">
+                      <div className="col-span-1 text-right md:pt-0.5">
                         {fields.length > 1 && (
                           <button
                             type="button"
@@ -2139,7 +2178,7 @@ export function PenjualanForm({
                           </button>
                         )}
                       </div>
-                      <div className="col-span-3 -mt-1 md:col-span-6">
+                      <div className="col-span-6 -mt-1 md:col-span-7">
                         {mode === "manual" ? (
                           <span className="block text-xs font-normal text-amber-800">
                             {localCatalog ? "Barang baru, masuk Master Barang SLM saat disimpan" : "Barang baru, dibuat di ERP bila SKU belum ada"} ·{" "}
