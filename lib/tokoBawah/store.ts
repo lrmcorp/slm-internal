@@ -107,7 +107,7 @@ export function tokoBawahMessage(rows: { customerName: string; transactionNumber
     lines.push("", `${customer} (nota ${nota})`);
     for (const item of items) lines.push(`- ${item.productRef} ${item.productName}: ${qty(item.requestedQty)}${item.unit ? ` ${item.unit}` : ""}`);
   }
-  lines.push("", "Isi jumlah yang tersedia dan foto notanya di:", link);
+  lines.push("", "Buat surat jalan (centang barang yang dikirim, lalu foto surat jalan) di:", link);
   return lines.join("\n");
 }
 
@@ -143,21 +143,21 @@ export async function listOpenRequests(): Promise<OpenRequest[]> {
 type Actor = { id: string; name: string; role: Role };
 
 /**
- * Toko bawah (atau Admin atas atas nama mereka) mengisi jumlah yang dikirim dan memfoto notanya.
- * Satu kiriman boleh memuat beberapa customer. Invoice yang kurang kirim ikut diubah jumlahnya.
+ * Surat jalan: toko bawah (atau Admin atas atas nama mereka) mencentang barang yang dikirim,
+ * mengisi jumlahnya, dan memfoto surat jalan. Satu surat jalan boleh memuat beberapa customer.
+ * Penjualan yang kurang kirim ikut diubah jumlahnya.
  */
 export async function submitShipment(input: { lines: { requestId: string; supplied: number }[]; photo: File; via: "link" | "admin"; name: string }, actor: Actor) {
   const lines = input.lines.filter((line) => Number.isFinite(line.supplied) && line.supplied >= 0);
-  if (!lines.length) throw new TokoBawahError("Isi jumlah minimal satu barang.");
+  if (!lines.length) throw new TokoBawahError("Centang minimal satu barang.");
   const requests = await prisma.tokoBawahRequest.findMany({ where: { id: { in: lines.map((line) => line.requestId) } } });
   if (requests.length !== lines.length || requests.some((row) => row.status !== "menunggu")) throw new TokoBawahError("Sebagian pesanan sudah diisi atau dibatalkan. Muat ulang halaman.", 409);
   const suppliedById = new Map(lines.map((line) => [line.requestId, Math.round(line.supplied * 100) / 100]));
   for (const row of requests) {
     if (suppliedById.get(row.id)! > num(row.requestedQty)) throw new TokoBawahError(`${row.productName} untuk ${row.customerName}: jumlah kirim melebihi pesanan (${qty(num(row.requestedQty))}).`);
   }
-  const bytes = Buffer.from(await input.photo.arrayBuffer());
   const uploaded = await uploadReceipt(input.photo);
-  if (!uploaded.success) throw new TokoBawahError(uploaded.message || "Foto nota gagal disimpan.", 502);
+  if (!uploaded.success) throw new TokoBawahError(uploaded.message || "Foto surat jalan gagal disimpan.", 502);
 
   const shipment = await prisma.$transaction(async (tx) => {
     const created = await tx.tokoBawahShipment.create({ data: { photoUrl: uploaded.data.url, submittedVia: input.via, submittedName: input.name } });
@@ -178,8 +178,7 @@ export async function submitShipment(input: { lines: { requestId: string; suppli
     await prisma.tokoBawahRequest.update({ where: { id: row.id }, data: { invoiceAdjust: result.status, invoiceAdjustNote: result.note } });
   }
 
-  await checkShipmentPhoto(shipment.id, { mimeType: input.photo.type || "image/jpeg", data: bytes.toString("base64") });
-  return prisma.tokoBawahShipment.findUnique({ where: { id: shipment.id } });
+  return shipment;
 }
 
 async function adjustInvoice(saleId: string, productRef: string, shortfall: number, actor: Actor): Promise<{ status: "disesuaikan" | "manual"; note: string | null }> {
@@ -224,12 +223,38 @@ async function adjustInvoice(saleId: string, productRef: string, shortfall: numb
   }
 }
 
-/** AI membaca nota tulisan toko bawah lalu membandingkan total per barang dengan isian sistem. */
-export async function checkShipmentPhoto(shipmentId: string, image: { mimeType: string; data: string }) {
-  const requests = await prisma.tokoBawahRequest.findMany({ where: { shipmentId } });
+export type InvoiceStatus = "belum" | "cocok" | "beda" | "gagal_baca";
+
+/**
+ * Invoice: toko bawah memilih surat jalan yang belum ditagih, lalu memfoto invoice kertasnya.
+ * Surat jalan yang masuk invoice hilang dari daftar "belum diinvoice".
+ */
+export async function submitInvoice(input: { shipmentIds: string[]; photo: File; name: string }) {
+  const ids = Array.from(new Set(input.shipmentIds));
+  if (!ids.length) throw new TokoBawahError("Pilih minimal satu surat jalan.");
+  const shipments = await prisma.tokoBawahShipment.findMany({ where: { id: { in: ids } }, select: { id: true, invoiceId: true } });
+  if (shipments.length !== ids.length || shipments.some((row) => row.invoiceId)) throw new TokoBawahError("Sebagian surat jalan sudah masuk invoice. Muat ulang halaman.", 409);
+  const bytes = Buffer.from(await input.photo.arrayBuffer());
+  const uploaded = await uploadReceipt(input.photo);
+  if (!uploaded.success) throw new TokoBawahError(uploaded.message || "Foto invoice gagal disimpan.", 502);
+
+  const invoice = await prisma.$transaction(async (tx) => {
+    const created = await tx.tokoBawahInvoice.create({ data: { photoUrl: uploaded.data.url, submittedName: input.name } });
+    const updated = await tx.tokoBawahShipment.updateMany({ where: { id: { in: ids }, invoiceId: null }, data: { invoiceId: created.id } });
+    if (updated.count !== ids.length) throw new TokoBawahError("Sebagian surat jalan sudah masuk invoice. Muat ulang halaman.", 409);
+    return created;
+  });
+
+  await checkInvoicePhoto(invoice.id, { mimeType: input.photo.type || "image/jpeg", data: bytes.toString("base64") });
+  return invoice;
+}
+
+/** AI membaca invoice tulisan lalu membandingkan total per barang dengan surat jalan yang dipilih. */
+export async function checkInvoicePhoto(invoiceId: string, image: { mimeType: string; data: string }) {
+  const requests = await prisma.tokoBawahRequest.findMany({ where: { shipment: { invoiceId } } });
   const reading = await readSuratJalanPhoto(image).catch(() => ({ success: false as const }));
   if (!reading.success || !("data" in reading) || !reading.data.items.length) {
-    await prisma.tokoBawahShipment.update({ where: { id: shipmentId }, data: { aiStatus: "gagal_baca", aiNote: "Foto nota tidak terbaca. Cocokkan manual dengan foto, lalu tandai selesai." } });
+    await prisma.tokoBawahInvoice.update({ where: { id: invoiceId }, data: { aiStatus: "gagal_baca", aiNote: "Foto invoice tidak terbaca. Cocokkan manual dengan foto, lalu tandai sudah dicek." } });
     return;
   }
   const result = compareShipmentWithNota(
@@ -237,22 +262,30 @@ export async function checkShipmentPhoto(shipmentId: string, image: { mimeType: 
     reading.data.items,
     nameSimilarity
   );
-  await prisma.tokoBawahShipment.update({
-    where: { id: shipmentId },
+  await prisma.tokoBawahInvoice.update({
+    where: { id: invoiceId },
     data: {
       aiStatus: result.match ? "cocok" : "beda",
-      aiNote: result.match ? "Nota tulisan sama dengan isian sistem." : result.problems.join("; "),
+      aiNote: result.match ? "Invoice sama dengan surat jalan." : result.problems.join("; "),
       aiItems: reading.data.items as unknown as Prisma.InputJsonValue,
-      notaNumber: reading.data.notaNumber
+      invoiceNumber: reading.data.notaNumber
     }
   });
 }
 
+/** Admin menandai invoice yang tidak cocok sudah dicek. */
+export async function confirmInvoice(id: string, user: { name: string }) {
+  const row = await prisma.tokoBawahInvoice.findUnique({ where: { id } });
+  if (!row) throw new TokoBawahError("Invoice tidak ditemukan.", 404);
+  return prisma.tokoBawahInvoice.update({ where: { id }, data: { aiStatus: "cocok", confirmedAt: new Date(), confirmedName: user.name } });
+}
+
+/** Admin menandai penjualan yang harus diubah manual (karena kurang kirim) sudah diubah. */
 export async function confirmShipment(id: string, user: { name: string }) {
   const row = await prisma.tokoBawahShipment.findUnique({ where: { id } });
-  if (!row) throw new TokoBawahError("Kiriman tidak ditemukan.", 404);
+  if (!row) throw new TokoBawahError("Surat jalan tidak ditemukan.", 404);
   await prisma.tokoBawahRequest.updateMany({ where: { shipmentId: id, invoiceAdjust: "manual" }, data: { invoiceAdjust: "manual_selesai" } });
-  return prisma.tokoBawahShipment.update({ where: { id }, data: { aiStatus: "cocok", confirmedAt: new Date(), confirmedName: user.name } });
+  return prisma.tokoBawahShipment.update({ where: { id }, data: { confirmedAt: new Date(), confirmedName: user.name } });
 }
 
 export async function cancelRequest(id: string) {
@@ -260,47 +293,70 @@ export async function cancelRequest(id: string) {
   if (!updated.count) throw new TokoBawahError("Pesanan sudah diisi atau dibatalkan.", 409);
 }
 
-/** Kiriman yang perlu dicek Admin: nota tidak cocok/tidak terbaca, atau invoice harus diubah manual. */
-const NEEDS_CHECK: Prisma.TokoBawahShipmentWhereInput = {
-  OR: [{ aiStatus: { in: ["beda", "gagal_baca", "belum"] } }, { requests: { some: { invoiceAdjust: "manual" } } }]
-};
+const INVOICE_NEEDS_CHECK: Prisma.TokoBawahInvoiceWhereInput = { aiStatus: { in: ["beda", "gagal_baca"] } };
 
-export type ShipmentRow = Awaited<ReturnType<typeof listShipments>>[number];
+function mapRequest(r: Prisma.TokoBawahRequestGetPayload<object>) {
+  return {
+    id: r.id, salesRecordId: r.salesRecordId, transactionNumber: r.transactionNumber, customerName: r.customerName,
+    productRef: r.productRef, productName: r.productName, unit: r.unit,
+    requestedQty: num(r.requestedQty), suppliedQty: num(r.suppliedQty), invoiceAdjust: r.invoiceAdjust, invoiceAdjustNote: r.invoiceAdjustNote
+  };
+}
 
-export async function listShipments(filter: "perlu_cek" | "semua" = "semua", take = 40) {
-  const rows = await prisma.tokoBawahShipment.findMany({
-    where: filter === "perlu_cek" ? NEEDS_CHECK : {},
+function mapShipment(row: Prisma.TokoBawahShipmentGetPayload<{ include: { requests: true } }>) {
+  return {
+    id: row.id, photoUrl: row.photoUrl, submittedVia: row.submittedVia, submittedName: row.submittedName,
+    confirmedName: row.confirmedName, invoiceId: row.invoiceId, createdAt: row.createdAt.toISOString(),
+    requests: row.requests.map(mapRequest)
+  };
+}
+
+export type ShipmentRow = ReturnType<typeof mapShipment>;
+const shipmentInclude = { requests: { orderBy: [{ customerName: "asc" as const }, { productRef: "asc" as const }] } };
+
+/** Surat jalan yang belum masuk invoice, terbaru dulu. */
+export async function listUninvoicedShipments(take = 200) {
+  const rows = await prisma.tokoBawahShipment.findMany({ where: { invoiceId: null }, orderBy: { createdAt: "desc" }, take, include: shipmentInclude });
+  return rows.map(mapShipment);
+}
+
+export type InvoiceRow = Awaited<ReturnType<typeof listInvoices>>[number];
+
+export async function listInvoices(filter: "perlu_cek" | "semua" = "semua", take = 40) {
+  const rows = await prisma.tokoBawahInvoice.findMany({
+    where: filter === "perlu_cek" ? INVOICE_NEEDS_CHECK : {},
     orderBy: { createdAt: "desc" },
     take,
-    include: { requests: { orderBy: [{ customerName: "asc" }, { productRef: "asc" }] } }
+    include: { shipments: { orderBy: { createdAt: "asc" }, include: shipmentInclude } }
   });
   return rows.map((row) => ({
-    id: row.id, photoUrl: row.photoUrl, aiStatus: row.aiStatus as "belum" | "cocok" | "beda" | "gagal_baca", aiNote: row.aiNote,
-    notaNumber: row.notaNumber, submittedVia: row.submittedVia, submittedName: row.submittedName, confirmedName: row.confirmedName,
-    createdAt: row.createdAt.toISOString(),
-    requests: row.requests.map((r) => ({
-      id: r.id, salesRecordId: r.salesRecordId, transactionNumber: r.transactionNumber, customerName: r.customerName,
-      productRef: r.productRef, productName: r.productName, unit: r.unit,
-      requestedQty: num(r.requestedQty), suppliedQty: num(r.suppliedQty), invoiceAdjust: r.invoiceAdjust, invoiceAdjustNote: r.invoiceAdjustNote
-    }))
+    id: row.id, photoUrl: row.photoUrl, aiStatus: row.aiStatus as InvoiceStatus, aiNote: row.aiNote, invoiceNumber: row.invoiceNumber,
+    submittedName: row.submittedName, confirmedName: row.confirmedName, createdAt: row.createdAt.toISOString(),
+    shipments: row.shipments.map(mapShipment)
   }));
 }
 
-/** Untuk peringatan Admin: pesanan belum diisi toko bawah, dan kiriman yang perlu dicek. */
+/** Untuk peringatan Admin: pesanan belum dibuatkan surat jalan, dan hal yang perlu dicek. */
 export async function countTokoBawahAttention() {
-  const [open, check] = await Promise.all([
+  const [open, invoices, manual] = await Promise.all([
     prisma.tokoBawahRequest.count({ where: { status: "menunggu" } }),
-    prisma.tokoBawahShipment.count({ where: NEEDS_CHECK })
+    prisma.tokoBawahInvoice.count({ where: INVOICE_NEEDS_CHECK }),
+    prisma.tokoBawahShipment.count({ where: { requests: { some: { invoiceAdjust: "manual" } } } })
   ]);
-  return { open, check };
+  return { open, check: invoices + manual };
 }
 
 /** Status toko bawah untuk satu penjualan (dipakai di detail nota). */
 export async function tokoBawahStatusForSale(saleId: string) {
-  const rows = await prisma.tokoBawahRequest.findMany({ where: { salesRecordId: saleId, status: { not: "batal" } }, include: { shipment: { select: { aiStatus: true } } } });
+  const rows = await prisma.tokoBawahRequest.findMany({
+    where: { salesRecordId: saleId, status: { not: "batal" } },
+    include: { shipment: { select: { invoice: { select: { aiStatus: true } } } } }
+  });
   return rows.map((row) => ({
     productRef: row.productRef, productName: row.productName, unit: row.unit,
     requestedQty: num(row.requestedQty), suppliedQty: row.suppliedQty == null ? null : num(row.suppliedQty),
-    status: row.status as "menunggu" | "dikirim", notaStatus: row.shipment?.aiStatus ?? null, invoiceAdjust: row.invoiceAdjust, invoiceAdjustNote: row.invoiceAdjustNote
+    status: row.status as "menunggu" | "dikirim",
+    invoiceStatus: (row.shipment?.invoice?.aiStatus ?? null) as InvoiceStatus | null,
+    invoiceAdjust: row.invoiceAdjust, invoiceAdjustNote: row.invoiceAdjustNote
   }));
 }

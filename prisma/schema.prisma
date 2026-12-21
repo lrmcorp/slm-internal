@@ -1746,9 +1746,32 @@ model TokoBawahShipment {
   submittedName String
   confirmedAt   DateTime?
   confirmedName String?
+  /// Terisi setelah toko bawah memasukkan surat jalan ini ke invoice.
+  invoiceId     String?
+  invoice       TokoBawahInvoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   requests      TokoBawahRequest[]
   createdAt     DateTime           @default(now())
   updatedAt     DateTime           @updatedAt
+
+  @@index([aiStatus, createdAt])
+  @@index([invoiceId, createdAt])
+}
+
+/// Invoice toko bawah: gabungan beberapa surat jalan, difoto lalu dicocokkan AI.
+model TokoBawahInvoice {
+  id            String              @id @default(cuid())
+  photoUrl      String
+  /// belum | cocok | beda | gagal_baca
+  aiStatus      String              @default("belum")
+  aiNote        String?
+  aiItems       Json?
+  invoiceNumber String?
+  submittedName String
+  confirmedAt   DateTime?
+  confirmedName String?
+  shipments     TokoBawahShipment[]
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
 
   @@index([aiStatus, createdAt])
 }

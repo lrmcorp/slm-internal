@@ -3,7 +3,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { canUseSuratJalan } from "@/lib/suratJalan/access";
 import { confirmShipment, TokoBawahError } from "@/lib/tokoBawah/store";
 
-/** Tandai nota toko bawah cocok setelah dicek manual. */
+/** Tandai penjualan yang kurang kirim sudah diubah manual. */
 export async function PATCH(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getCurrentUser();
   if (!canUseSuratJalan(user)) return NextResponse.json({ success: false, message: "Tidak punya akses Toko Bawah." }, { status: 403 });

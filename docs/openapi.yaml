@@ -1154,15 +1154,21 @@ paths:
     get:
       summary: Pesanan stok kosong yang menunggu toko bawah (Admin).
     post:
-      summary: Admin mengisi kiriman toko bawah. Multipart; lines (JSON [{requestId, supplied}]) dan photo (foto nota).
+      summary: Admin membuat surat jalan atas nama toko bawah. Multipart; lines (JSON [{requestId, supplied}]) dan photo (foto surat jalan).
   /api/toko-bawah/link/{token}:
     get:
       summary: Link khusus toko bawah tanpa login; daftar pesanan tanpa harga.
     post:
-      summary: Toko bawah mengisi jumlah yang dikirim dan foto nota. Multipart; lines, photo, name.
+      summary: Toko bawah membuat surat jalan dari barang yang dicentang. Multipart; lines, photo (foto surat jalan), name.
+  /api/toko-bawah/link/{token}/invoice:
+    post:
+      summary: Toko bawah membuat invoice dari surat jalan yang belum ditagih; AI mencocokkan foto invoice. Multipart; shipmentIds (JSON), photo, name.
+  /api/toko-bawah/invoices/{id}:
+    patch:
+      summary: Tandai invoice toko bawah sudah dicek manual.
   /api/toko-bawah/shipments/{id}:
     patch:
-      summary: Tandai kiriman toko bawah selesai dicek.
+      summary: Tandai nota penjualan yang kurang kirim sudah diubah manual.
   /api/toko-bawah/requests/{id}:
     delete:
       summary: Batalkan satu pesanan ke toko bawah.

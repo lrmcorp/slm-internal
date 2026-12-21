@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { focusRing, shrinkPhoto } from "@/components/tokoBawah/photo";
+import { PhotoSubmitBar } from "@/components/tokoBawah/PhotoSubmitBar";
 
 export type FillRequest = {
   id: string;
@@ -14,34 +16,17 @@ export type FillRequest = {
 };
 
 const qty = (value: number) => value.toLocaleString("id-ID", { maximumFractionDigits: 2 });
-
-async function shrink(file: File): Promise<File> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, 1800 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    canvas.getContext("2d")?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    return blob ? new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" }) : file;
-  } catch {
-    return file;
-  }
-}
-
-const focus = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700";
-const step = `flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-xl font-semibold text-slate-900 hover:bg-slate-50 disabled:border-slate-200 disabled:text-slate-400 ${focus}`;
+const step = `flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-xl font-semibold text-slate-900 hover:bg-slate-50 disabled:border-slate-200 disabled:text-slate-400 ${focusRing}`;
+const box = "h-5 w-5 shrink-0 rounded border-slate-400 accent-brand-700";
 
 /**
- * Semua barang dianggap ada. Kalau kurang, tekan − di barang itu.
- * Satu tombol: kamera terbuka, foto nota, langsung terkirim.
+ * Surat jalan: centang barang yang dikirim (boleh beberapa customer), kurangi jumlah kalau perlu,
+ * lalu satu tombol untuk foto surat jalan dan kirim. Barang yang tidak dicentang tetap menunggu.
  */
 export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCancel = false }: { requests: FillRequest[]; endpoint: string; askName?: boolean; allowCancel?: boolean }) {
   const router = useRouter();
-  const photoInput = useRef<HTMLInputElement>(null);
+  const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, number>>({});
-  const [skipped, setSkipped] = useState<Record<string, boolean>>({});
   const [name, setName] = useState(() => {
     if (!askName || typeof window === "undefined") return "";
     try { return window.localStorage.getItem("toko-bawah-nama") ?? ""; } catch { return ""; }
@@ -61,9 +46,11 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
   }, [requests]);
 
   const supplied = (row: FillRequest) => values[row.id] ?? row.requestedQty;
-  const lines = groups.filter((group) => !skipped[group.key]).flatMap((group) => group.items);
+  const lines = requests.filter((row) => checked[row.id]);
   const shortCount = lines.filter((row) => supplied(row) < row.requestedQty).length;
+  const allChecked = lines.length === requests.length;
 
+  const setMany = (items: FillRequest[], on: boolean) => setChecked((prev) => ({ ...prev, ...Object.fromEntries(items.map((row) => [row.id, on])) }));
   const change = (row: FillRequest, delta: number) =>
     setValues((prev) => ({ ...prev, [row.id]: Math.min(row.requestedQty, Math.max(0, Math.round(((prev[row.id] ?? row.requestedQty) + delta) * 100) / 100)) }));
 
@@ -75,28 +62,27 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
     router.refresh();
   }
 
-  async function sendWithPhoto(files: FileList | null) {
-    const file = files?.[0];
-    if (!file || !lines.length) return;
+  async function send(file: File) {
+    if (!lines.length) return;
     setBusy(true);
     setMessage(null);
     try {
       const form = new FormData();
       form.set("lines", JSON.stringify(lines.map((row) => ({ requestId: row.id, supplied: supplied(row) }))));
-      form.set("photo", await shrink(file));
+      form.set("photo", await shrinkPhoto(file));
       if (askName) {
         form.set("name", name.trim());
         try { window.localStorage.setItem("toko-bawah-nama", name.trim()); } catch { /* tidak wajib */ }
       }
       const response = await fetch(endpoint, { method: "POST", body: form });
       const json = await response.json().catch(() => ({}));
-      if (!response.ok || !json.success) throw new Error(json.message || "Kiriman gagal disimpan.");
+      if (!response.ok || !json.success) throw new Error(json.message || "Surat jalan gagal disimpan.");
+      setChecked({});
       setValues({});
-      setSkipped({});
-      setMessage({ tone: "ok", text: `Terkirim: ${lines.length} barang. Nota sedang dicocokkan.` });
+      setMessage({ tone: "ok", text: `Surat jalan tersimpan: ${lines.length} barang.` });
       router.refresh();
     } catch (error) {
-      setMessage({ tone: "error", text: error instanceof Error ? error.message : "Kiriman gagal disimpan." });
+      setMessage({ tone: "error", text: error instanceof Error ? error.message : "Surat jalan gagal disimpan." });
     } finally {
       setBusy(false);
     }
@@ -113,56 +99,63 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
 
   return (
     <div>
-      <p className="mb-3 text-sm text-slate-800">Semua barang dianggap ada. Kalau kurang atau kosong, tekan <b>−</b> di barang itu.</p>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <p className="text-sm text-slate-800">Centang barang yang masuk surat jalan ini. Kalau jumlahnya kurang, tekan <b>−</b>.</p>
+        <button type="button" onClick={() => setMany(requests, !allChecked)} className={`min-h-11 shrink-0 rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 ${focusRing}`}>
+          {allChecked ? "Hapus centang" : "Centang semua"}
+        </button>
+      </div>
 
       <ul className="space-y-3">
         {groups.map((group) => {
-          const off = Boolean(skipped[group.key]);
+          const count = group.items.filter((row) => checked[row.id]).length;
+          const groupId = `grup-${group.key.replace(/[^a-zA-Z0-9]/g, "-")}`;
           return (
-            <li key={group.key} className={`overflow-hidden rounded-xl border bg-white ${off ? "border-dashed border-slate-400" : "border-slate-200"}`}>
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 py-1 pl-4 pr-2">
-                <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">
+            <li key={group.key} className={`overflow-hidden rounded-xl border bg-white ${count ? "border-brand-700" : "border-slate-200"}`}>
+              <label htmlFor={groupId} className="flex min-h-12 cursor-pointer items-center gap-3 border-b border-slate-100 bg-slate-50 px-4 py-2">
+                <input
+                  id={groupId}
+                  type="checkbox"
+                  className={box}
+                  checked={count === group.items.length}
+                  ref={(el) => { if (el) el.indeterminate = count > 0 && count < group.items.length; }}
+                  onChange={(event) => setMany(group.items, event.target.checked)}
+                />
+                <span className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">
                   {group.customerName}
                   {group.transactionNumber && <span className="ml-2 font-mono text-xs font-normal text-slate-700">{group.transactionNumber}</span>}
-                </p>
-                <button
-                  type="button"
-                  aria-pressed={off}
-                  onClick={() => setSkipped((prev) => ({ ...prev, [group.key]: !off }))}
-                  className={`min-h-11 shrink-0 rounded-lg px-2 text-sm font-semibold underline underline-offset-2 ${off ? "text-brand-800" : "text-slate-800"} ${focus}`}
-                >
-                  {off ? "Ikutkan" : "Belum dikirim"}
-                </button>
-              </div>
-              {off ? (
-                <p className="px-4 py-3 text-sm text-slate-700">Tidak ikut kiriman ini. Tetap menunggu.</p>
-              ) : (
-                <ul className="divide-y divide-slate-100">
-                  {group.items.map((row) => {
-                    const value = supplied(row);
-                    const short = value < row.requestedQty;
-                    return (
-                      <li key={row.id} className="flex items-center gap-3 py-2 pl-4 pr-2">
-                        <div className="min-w-0 flex-1">
-                          <p className="font-medium leading-snug text-slate-900 [overflow-wrap:anywhere]">{row.productName}</p>
-                          <p className="text-xs text-slate-700">
+                </span>
+              </label>
+              <ul className="divide-y divide-slate-100">
+                {group.items.map((row) => {
+                  const on = Boolean(checked[row.id]);
+                  const value = supplied(row);
+                  const short = value < row.requestedQty;
+                  return (
+                    <li key={row.id} className="flex items-center gap-2 py-1.5 pl-4 pr-2">
+                      <label htmlFor={`pilih-${row.id}`} className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3">
+                        <input id={`pilih-${row.id}`} type="checkbox" className={box} checked={on} onChange={(event) => setMany([row], event.target.checked)} />
+                        <span className="min-w-0">
+                          <span className="block font-medium leading-snug text-slate-900 [overflow-wrap:anywhere]">{row.productName}</span>
+                          <span className="block text-xs text-slate-700">
                             <span className="font-mono">{row.productRef}</span> · pesan {qty(row.requestedQty)}{row.unit ? ` ${row.unit}` : ""}
-                            {short && <span className={`font-semibold ${value === 0 ? "text-red-700" : "text-amber-800"}`}> · {value === 0 ? "kosong" : `kurang ${qty(row.requestedQty - value)}`}</span>}
-                          </p>
-                          {allowCancel && (
-                            <button type="button" onClick={() => void cancel(row)} className={`mt-0.5 text-xs font-semibold text-slate-800 underline underline-offset-2 ${focus}`}>Batalkan pesanan</button>
-                          )}
-                        </div>
+                            {on && short && <span className={`font-semibold ${value === 0 ? "text-red-700" : "text-amber-800"}`}> · {value === 0 ? "kosong" : `kurang ${qty(row.requestedQty - value)}`}</span>}
+                          </span>
+                        </span>
+                      </label>
+                      {on ? (
                         <div className="flex shrink-0 items-center gap-1" role="group" aria-label={`Jumlah ${row.productName} untuk ${row.customerName}`}>
                           <button type="button" className={step} disabled={value <= 0} onClick={() => change(row, -1)} aria-label={`Kurangi ${row.productName}`}>−</button>
                           <output aria-live="polite" className={`min-w-10 text-center text-lg font-bold tabular-nums ${value === 0 ? "text-red-700" : short ? "text-amber-800" : "text-slate-900"}`}>{qty(value)}</output>
                           <button type="button" className={step} disabled={!short} onClick={() => change(row, 1)} aria-label={`Tambah ${row.productName}`}>+</button>
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                      ) : allowCancel ? (
+                        <button type="button" onClick={() => void cancel(row)} className={`min-h-11 shrink-0 px-2 text-xs font-semibold text-slate-800 underline underline-offset-2 ${focusRing}`}>Batalkan</button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
             </li>
           );
         })}
@@ -171,27 +164,20 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
       {askName && (
         <div className="mt-4">
           <label htmlFor="toko-bawah-nama" className="text-sm text-slate-800">Nama pengisi (boleh kosong)</label>
-          <input id="toko-bawah-nama" value={name} onChange={(event) => setName(event.target.value)} maxLength={60} autoComplete="name" className={`mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 ${focus}`} />
+          <input id="toko-bawah-nama" value={name} onChange={(event) => setName(event.target.value)} maxLength={60} autoComplete="name" className={`mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 text-base text-slate-900 ${focusRing}`} />
         </div>
       )}
 
-      <div className="sticky bottom-0 z-20 -mx-4 mt-4 border-t border-slate-200 bg-white/95 px-4 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-3 shadow-[0_-4px_12px_rgba(15,23,42,0.06)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border">
-        <div>
-          {message && <p role={message.tone === "error" ? "alert" : "status"} className={`mb-2 text-sm font-medium ${message.tone === "error" ? "text-red-700" : "text-emerald-800"}`}>{message.text}</p>}
-          <input ref={photoInput} type="file" accept="image/*" capture="environment" className="sr-only" id="foto-nota-bawah" tabIndex={-1} aria-hidden="true" onChange={(event) => { void sendWithPhoto(event.target.files); event.target.value = ""; }} />
-          <button
-            type="button"
-            disabled={busy || !lines.length}
-            onClick={() => photoInput.current?.click()}
-            className={`min-h-14 w-full rounded-xl bg-brand-700 px-4 text-base font-bold text-white hover:bg-brand-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-700 ${focus}`}
-          >
-            {busy ? "Mengirim…" : lines.length ? `Foto nota & kirim · ${lines.length} barang` : "Tidak ada yang dikirim"}
-          </button>
-          {lines.length > 0 && !busy && (
-            <p className="mt-1 text-center text-xs text-slate-700">{shortCount ? `${shortCount} barang kurang dari pesanan` : "Semua barang lengkap"}</p>
-          )}
-        </div>
-      </div>
+      <PhotoSubmitBar
+        id="foto-surat-jalan"
+        busy={busy}
+        disabled={!lines.length}
+        label={`Foto surat jalan & kirim · ${lines.length} barang`}
+        idleLabel="Centang barang dulu"
+        hint={lines.length ? (shortCount ? `${shortCount} barang kurang dari pesanan` : "Semua barang yang dicentang lengkap") : null}
+        message={message}
+        onPhoto={(file) => void send(file)}
+      />
     </div>
   );
 }

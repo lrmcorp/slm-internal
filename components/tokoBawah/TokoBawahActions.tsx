@@ -28,12 +28,13 @@ function useAction() {
   return { busy, error, run };
 }
 
-export function ConfirmShipmentButton({ id }: { id: string }) {
+/** Tombol konfirmasi Admin: invoice sudah dicek, atau nota penjualan sudah diubah manual. */
+export function ConfirmButton({ url, label }: { url: string; label: string }) {
   const { busy, error, run } = useAction();
   return (
     <span className="inline-flex flex-col gap-1">
-      <button type="button" disabled={busy} onClick={() => run(`/api/toko-bawah/shipments/${id}`, { method: "PATCH" })} className={`${button} bg-brand-700 text-white hover:bg-brand-800`}>
-        Sudah dicek
+      <button type="button" disabled={busy} onClick={() => run(url, { method: "PATCH" })} className={`${button} bg-brand-700 text-white hover:bg-brand-800`}>
+        {label}
       </button>
       {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
     </span>

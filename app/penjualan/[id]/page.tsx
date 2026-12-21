@@ -369,10 +369,11 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           <h3 id="status-toko-bawah" className="text-sm font-bold text-slate-900">Barang dari toko bawah</h3>
           <ul className="mt-2 space-y-1 text-sm text-slate-900">
             {tokoBawah.map((row) => {
-              const done = row.status === "dikirim" && row.notaStatus === "cocok";
+              const done = row.status === "dikirim" && row.invoiceStatus === "cocok";
               const label = row.status === "menunggu"
-                ? "Menunggu toko bawah"
-                : row.notaStatus === "cocok" ? "Cocok, selesai" : row.notaStatus === "beda" ? "Nota beda, perlu dicek" : "Nota perlu dicek";
+                ? "Menunggu surat jalan"
+                : !row.invoiceStatus ? "Surat jalan, belum diinvoice"
+                : row.invoiceStatus === "cocok" ? "Cocok, selesai" : row.invoiceStatus === "beda" ? "Invoice beda, perlu dicek" : "Invoice perlu dicek";
               return (
                 <li key={row.productRef} className="flex flex-wrap items-center gap-x-2">
                   <span><span className="font-mono">{row.productRef}</span> {row.productName}: diminta {row.requestedQty.toLocaleString("id-ID")}{row.suppliedQty != null ? `, dikirim ${row.suppliedQty.toLocaleString("id-ID")}` : ""}{row.unit ? ` ${row.unit}` : ""}</span>
