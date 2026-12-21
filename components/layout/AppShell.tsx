@@ -21,7 +21,7 @@ export async function AppShell({ children }: { children: ReactNode }) {
       <main className="min-w-0 flex-1 p-5 sm:p-8 lg:p-10">
         <Header user={profile} showDemoLogout={shouldShowDemoLogout()} showLogout={provider === "local_credentials" || provider === "anika_erp"} />
         <SectionTabs role={{ role: user.role, extraRoles: user.extraRoles ?? [] }} />
-        {badges["surat-jalan"] && <SuratJalanWarning count={badges["surat-jalan"].count} />}
+        {badges["toko-bawah-cek"] && <SuratJalanWarning count={badges["toko-bawah-cek"].count} />}
         {children}
       </main>
     </div>

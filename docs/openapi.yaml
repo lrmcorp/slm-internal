@@ -1150,40 +1150,25 @@ paths:
           description: since bukan tanggal ISO.
         "401":
           description: Token MJ tidak valid.
-  /api/surat-jalan:
-    post:
-      summary: Unggah satu foto surat jalan toko bawah (multipart field file, gambar). AI membaca barang dan jumlah, lalu mencocokkan ke penjualan sekitar tanggal nota. Admin dan tim packing.
-      responses:
-        "201":
-          description: "data: { id, status: cocok|perlu_cek|gagal_baca }"
-        "400":
-          description: Foto tidak ada atau bukan gambar.
-        "403":
-          description: Tidak punya akses.
-  /api/surat-jalan/penjualan:
+  /api/toko-bawah:
     get:
-      summary: Penjualan sejak hari surat jalan difoto sampai hari ini yang belum punya surat jalan, untuk dipilih manual. Query q (customer, no. nota, barang) dan sj (id surat jalan yang sedang dipilih).
-      responses:
-        "200":
-          description: "data: [{ id, transactionNumber, customerName, saleDate, items }]"
-        "403":
-          description: Tidak punya akses.
-  /api/surat-jalan/{id}:
+      summary: Pesanan stok kosong yang menunggu toko bawah (Admin).
+    post:
+      summary: Admin mengisi kiriman toko bawah. Multipart; lines (JSON [{requestId, supplied}]) dan photo (foto nota).
+  /api/toko-bawah/link/{token}:
+    get:
+      summary: Link khusus toko bawah tanpa login; daftar pesanan tanpa harga.
+    post:
+      summary: Toko bawah mengisi jumlah yang dikirim dan foto nota. Multipart; lines, photo, name.
+  /api/toko-bawah/shipments/{id}:
     patch:
-      summary: Pasangkan surat jalan ke penjualan (saleId atau transactionNumber), lepas dengan saleId null, atau tandai penjualannya belum dibuat dengan waiting true.
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        "200":
-          description: "data: { id, status }"
-        "404":
-          description: Surat jalan atau nota penjualan tidak ditemukan.
-        "409":
-          description: Nota penjualan sudah dipasangkan dengan surat jalan lain.
+      summary: Tandai kiriman toko bawah selesai dicek.
+  /api/toko-bawah/requests/{id}:
+    delete:
+      summary: Batalkan satu pesanan ke toko bawah.
+  /api/toko-bawah/settings:
+    put:
+      summary: Nomor WhatsApp toko bawah dan ganti link (Owner). Body {phone?, resetLink?}.
   /api/integrations/mj/pre-orders:
     put:
       summary: Salinan PO dari MJ untuk Daftar PO SLM. Upsert per id penjualan MJ; status menunggu, lunas, atau batal (batal disembunyikan dari daftar). Pelunasan tetap di MJ.

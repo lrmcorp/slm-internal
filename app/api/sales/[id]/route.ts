@@ -23,6 +23,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   }
   try {
     const data = await updateSalesRecord(id, parsed.data);
+    void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(id)).catch(() => undefined);
     if (before?.approvalStatus === "draft" && !parsed.data.isDraft) {
       void import("@/lib/push/notify").then(({ notifyNewSale }) => notifyNewSale(id)).catch(() => undefined);
     }

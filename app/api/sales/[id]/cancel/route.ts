@@ -25,6 +25,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ success: true, data: await getSalesRecord(id) });
     }
     const data = await cancelSalesRecord(id, parsed.data.reason);
+    void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(id)).catch(() => undefined);
     return NextResponse.json({ success: true, data });
   } catch (error) {
     return NextResponse.json({ success: false, message: error instanceof Error ? error.message : "Transaksi penjualan gagal dibatalkan." }, { status: 400 });

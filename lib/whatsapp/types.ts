@@ -1,5 +1,5 @@
 export type WhatsAppProviderName = "meta_cloud_api" | "third_party";
-export type WhatsAppReportType = "daily_report" | "stock_alert" | "tempo_reminder" | "test";
+export type WhatsAppReportType = "daily_report" | "stock_alert" | "tempo_reminder" | "toko_bawah_request" | "test";
 
 export type WhatsAppRecipient = {
   id: string;

@@ -1700,3 +1700,55 @@ model SuratJalanBawah {
   @@index([status, createdAt])
   @@index([matchedSaleId])
 }
+
+/// Kekurangan stok satu barang di satu penjualan, diminta ke toko bawah.
+model TokoBawahRequest {
+  id                String             @id @default(cuid())
+  salesRecordId     String
+  transactionNumber String?
+  customerName      String
+  productRef        String
+  productName       String
+  unit              String?
+  /// Jumlah di nota penjualan untuk barang ini.
+  saleQty           Decimal            @db.Decimal(18, 2)
+  /// Kekurangan stok yang diminta ke toko bawah.
+  requestedQty      Decimal            @db.Decimal(18, 2)
+  /// Jumlah yang benar-benar dikirim toko bawah (0 = kosong).
+  suppliedQty       Decimal?           @db.Decimal(18, 2)
+  /// menunggu | dikirim | batal
+  status            String             @default("menunggu")
+  /// Hasil penyesuaian invoice setelah toko bawah mengisi jumlah: tidak_perlu | disesuaikan | manual
+  invoiceAdjust     String?
+  invoiceAdjustNote String?
+  notifiedAt        DateTime?
+  shipmentId        String?
+  shipment          TokoBawahShipment? @relation(fields: [shipmentId], references: [id], onDelete: SetNull)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+
+  @@unique([salesRecordId, productRef])
+  @@index([status, createdAt])
+  @@index([shipmentId])
+}
+
+/// Satu kiriman toko bawah (satu nota tulisan), bisa memuat beberapa customer.
+model TokoBawahShipment {
+  id            String             @id @default(cuid())
+  photoUrl      String
+  /// belum | cocok | beda | gagal_baca
+  aiStatus      String             @default("belum")
+  aiNote        String?
+  aiItems       Json?
+  notaNumber    String?
+  /// link (diisi toko bawah) | admin (diisi admin toko atas)
+  submittedVia  String
+  submittedName String
+  confirmedAt   DateTime?
+  confirmedName String?
+  requests      TokoBawahRequest[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  @@index([aiStatus, createdAt])
+}

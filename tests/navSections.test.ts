@@ -14,15 +14,15 @@ describe("sidebar ringkas per modul", () => {
 
   it("Super Admin cukup melihat 15 menu, bukan puluhan", () => {
     expect(sectionsOf("OWNER").map((s) => s.label)).toEqual([
-      "Dashboard", "Penjualan", "Daftar PO", "Surat Jalan Bawah", "Izin Cetak", "Delivery Order", "Tempo & Piutang", "Pengeluaran",
+      "Dashboard", "Penjualan", "Daftar PO", "Toko Bawah", "Izin Cetak", "Delivery Order", "Tempo & Piutang", "Pengeluaran",
       "Stok", "Input Stok", "Master Barang", "Pembelian", "Laporan", "Akuntansi", "SDM", "Sistem", "Kalkulator Modal"
     ]);
     expect(visibleNavLinks("OWNER").length).toBeGreaterThan(40);
   });
 
   it("Admin dan Petugas DO melihat menu yang sedikit", () => {
-    expect(sectionsOf("ADMIN").map((s) => s.label)).toEqual(["Penjualan", "Daftar PO", "Surat Jalan Bawah", "Delivery Order", "Tempo & Piutang", "Pengeluaran", "Stok", "Input Stok"]);
-    expect(sectionsOf("DELIVERY_DRIVER").map((s) => s.label)).toEqual(["Surat Jalan Bawah", "Delivery Order", "Stok"]);
+    expect(sectionsOf("ADMIN").map((s) => s.label)).toEqual(["Penjualan", "Daftar PO", "Toko Bawah", "Delivery Order", "Tempo & Piutang", "Pengeluaran", "Stok", "Input Stok"]);
+    expect(sectionsOf("DELIVERY_DRIVER").map((s) => s.label)).toEqual(["Toko Bawah", "Delivery Order", "Stok"]);
     expect(sectionsOf("ADMIN").find((s) => s.id === "input-stok")?.links.map((l) => l.label)).toEqual(["Transfer Stok", "Stock Opname"]);
     expect(sectionsOf("ADMIN").find((s) => s.id === "penjualan")?.links.map((l) => l.label)).toEqual(["Riwayat", "Draft"]);
   });

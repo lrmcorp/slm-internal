@@ -10,6 +10,7 @@ import { formatJakartaDateTime } from "@/lib/date/jakarta";
 import { listAllRekeningAccounts, rekeningForTipe } from "@/lib/business/masterData";
 import { PreOrderSettleForm } from "@/components/sales/PreOrderSettleForm";
 import { canSettlePreOrder } from "@/lib/sales/preOrderSettle";
+import { tokoBawahStatusForSale } from "@/lib/tokoBawah/store";
 import { salesRekeningLabel } from "@/lib/sales/rekening";
 import { canOpenSaleInHistory, getSalesRecordForUser } from "@/lib/sales/access";
 import { prisma } from "@/lib/db/prisma";
@@ -104,6 +105,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
     sale.isPreOrder ? prisma.tempoReceivable.findUnique({ where: { salesId: sale.id }, select: { id: true, status: true, remainingAmount: true } }).catch(() => null) : Promise.resolve(null),
     sale.isPreOrder ? rekeningForTipe(sale.tipeId).catch(() => []) : Promise.resolve([])
   ]);
+  const tokoBawah = await tokoBawahStatusForSale(sale.id).catch(() => []);
   const rekeningLabel = salesRekeningLabel(sale, allRekenings);
   const canManage = can(role, "penjualan.manage");
   const canViewTransactionNumber = role === "OWNER";
@@ -361,6 +363,28 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
           </p>
         )}
       </section>
+
+      {tokoBawah.length > 0 && (
+        <section aria-labelledby="status-toko-bawah" className="aj-surface mb-5 p-5">
+          <h3 id="status-toko-bawah" className="text-sm font-bold text-slate-900">Barang dari toko bawah</h3>
+          <ul className="mt-2 space-y-1 text-sm text-slate-900">
+            {tokoBawah.map((row) => {
+              const done = row.status === "dikirim" && row.notaStatus === "cocok";
+              const label = row.status === "menunggu"
+                ? "Menunggu toko bawah"
+                : row.notaStatus === "cocok" ? "Cocok, selesai" : row.notaStatus === "beda" ? "Nota beda, perlu dicek" : "Nota perlu dicek";
+              return (
+                <li key={row.productRef} className="flex flex-wrap items-center gap-x-2">
+                  <span><span className="font-mono">{row.productRef}</span> {row.productName}: diminta {row.requestedQty.toLocaleString("id-ID")}{row.suppliedQty != null ? `, dikirim ${row.suppliedQty.toLocaleString("id-ID")}` : ""}{row.unit ? ` ${row.unit}` : ""}</span>
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-bold ring-1 ring-inset ${done ? "bg-emerald-100 text-emerald-900 ring-emerald-300" : "bg-amber-100 text-amber-900 ring-amber-300"}`}>{label}</span>
+                  {row.invoiceAdjust === "disesuaikan" && <span className="text-xs text-slate-700">Jumlah di nota ini sudah dikurangi.</span>}
+                  {row.invoiceAdjust === "manual" && <span className="text-xs font-semibold text-amber-900">{row.invoiceAdjustNote}</span>}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {/* Section 4: Rincian Barang */}
       <section className="aj-surface overflow-x-auto">
