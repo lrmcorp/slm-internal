@@ -110,6 +110,17 @@ jobs:
           docker exec mj-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F "=" -c "SELECT key, value FROM \"AppSetting\" WHERE key IN ('"'"'anika_erp_transaction_sync_enabled'"'"', '"'"'slm_transaction_sync_enabled'"'"')"' 2>/dev/null || true
           echo "== SLM app: kunci AI (ada/kosong saja)"
           docker exec slm-app sh -c 'for n in GEMINI_API_KEY AI_API_KEY; do v=$(printenv $n); [ -n "$v" ] && echo "$n=ada" || echo "$n=kosong"; done' 2>&1 | tail -2 || true
+          echo "== PO MJ -> MKR: jumlah PO di MJ (status, 120 hari)"
+          docker exec mj-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -c "SELECT \"approvalStatus\", count(*), max(\"createdAt\") FROM \"SalesRecord\" WHERE \"isPreOrder\" = true GROUP BY 1"' 2>&1 | tail -5 || true
+          echo "== PO MJ -> MKR: jumlah salinan di SLM"
+          docker exec slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | " -c "SELECT status, count(*), max(\"updatedAt\") FROM \"MjPreOrder\" GROUP BY 1"' 2>&1 | tail -5 || true
+          echo "== PO MJ -> MKR: modul di mj-app dan log kirim"
+          docker exec mj-app sh -c 'grep -rl "pre-orders" .next/server 2>/dev/null | head -2' 2>&1 | tail -2 || true
+          for v in SLM_SYNC_ENABLED SLM_API_BASE_URL; do echo "$v=$(docker exec mj-app sh -c "printenv $v | sed -E 's#(https?://[^/]+).*#\\1/…#'" 2>/dev/null || echo '(tidak diset)')"; done
+          docker logs mj-app --since 72h 2>&1 | grep -E "SLM_PRE_ORDERS|pre-orders|retry-erp-sync" | tail -8 || true
+          systemctl list-timers --all 2>/dev/null | grep -i -E "mj|retry" | head -5 || true
+          crontab -l 2>/dev/null | grep -i -E "mj|retry" | sed -E 's#(Bearer|token=)[^ ]+#\1***#g' | head -5 || true
+          docker logs slm-app --since 72h 2>&1 | grep -E "pre-orders" | tail -5 || true
           echo "== SLM app: versi berjalan dan halaman PO"
           docker ps --format '{{.Names}} | {{.Image}} | {{.RunningFor}}' 2>/dev/null | grep -E "^slm-app|^slmj-app" || true
           for c in slm-app slmj-app; do echo "$c: $(docker exec $c sh -c 'ls -d .next/server/app/penjualan/po 2>/dev/null && echo ADA || echo TIDAK-ADA' 2>/dev/null | tail -1)"; done
