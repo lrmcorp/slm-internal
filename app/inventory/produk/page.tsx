@@ -57,7 +57,7 @@ export default async function InventoryProductPage({ searchParams }: { searchPar
         <input name="keyword" defaultValue={p.keyword} placeholder="Cari SKU / nama / barcode" className={`${filterInput} w-full sm:w-72`} />
         <button className={filterButton}>Cari</button>
       </form>
-      <ProductTable rows={result.data} rate={rmb.rate} cbmRate={cbm.rate} displayRates={displayRates} canManage={canManage} initialEditingId={p.edit} categories={categories} />
+      <ProductTable rows={result.data} rate={rmb.rate} cbmRate={cbm.rate} displayRates={displayRates} canManage={canManage} canDelete={isOwner} initialEditingId={p.edit} categories={categories} />
       <Pager basePath="/inventory/produk" params={{ keyword: p.keyword }} page={result.meta.page} totalPages={result.meta.totalPages} />
     </AppShell>
   );

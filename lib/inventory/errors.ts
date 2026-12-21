@@ -3,7 +3,8 @@ export type InventoryErrorCode =
   | "NOT_FOUND"
   | "INSUFFICIENT_STOCK"
   | "DUPLICATE"
-  | "INVALID_STATE";
+  | "INVALID_STATE"
+  | "FORBIDDEN";
 
 export class InventoryError extends Error {
   constructor(

@@ -36,7 +36,7 @@ export type ProductRow = {
 
 const fmt = (n: number | null | undefined, d = 2) => (n == null ? "-" : n.toLocaleString("id-ID", { maximumFractionDigits: d }));
 
-export function ProductTable({ rows, rate, cbmRate = null, canManage, initialEditingId, categories = [], displayRates = NO_RATES }: { rows: ProductRow[]; rate: number | null; cbmRate?: number | null; canManage: boolean; initialEditingId?: string; categories?: string[]; displayRates?: DisplayRates }) {
+export function ProductTable({ rows, rate, cbmRate = null, canManage, canDelete = false, initialEditingId, categories = [], displayRates = NO_RATES }: { rows: ProductRow[]; rate: number | null; cbmRate?: number | null; canManage: boolean; canDelete?: boolean; initialEditingId?: string; categories?: string[]; displayRates?: DisplayRates }) {
   const [editing, setEditing] = useState<string | null>(canManage && initialEditingId ? initialEditingId : null);
   // Pilihan mata uang hanya mengubah tampilan kolom Modal dan Harga Jual; diingat per perangkat.
   const savedCurrency = useSyncExternalStore(subscribeDisplayCurrency, readDisplayCurrency, () => "IDR");
@@ -100,7 +100,7 @@ export function ProductTable({ rows, rate, cbmRate = null, canManage, initialEdi
                 <td className={`whitespace-nowrap px-3 py-2 text-right font-semibold tabular-nums ${x.minimumStock > 0 && x.totalQuantity <= x.minimumStock ? "text-red-800" : ""}`}>
                   {x.totalKoliText}{x.unitsPerKoli && x.totalQuantity ? <div className="text-xs font-normal text-slate-600">{fmt(x.totalQuantity)} {x.unit}</div> : null}
                 </td>
-                <td className="px-3 py-2 text-right">{canManage && <button className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-brand-800 hover:bg-brand-50" onClick={() => setEditing(editing === x.id ? null : x.id)}>{editing === x.id ? "Tutup" : "Ubah"}</button>}</td>
+                <td className="px-3 py-2 text-right"><div className="flex items-center justify-end gap-1">{canManage && <button className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-brand-800 hover:bg-brand-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600" onClick={() => setEditing(editing === x.id ? null : x.id)}>{editing === x.id ? "Tutup" : "Ubah"}</button>}{canDelete && <DeleteProductButton row={x} />}</div></td>
               </tr>
           ))}
           {!rows.length && <tr><td colSpan={10} className="px-3 py-8 text-center text-slate-600">Belum ada barang.</td></tr>}
@@ -114,6 +114,31 @@ export function ProductTable({ rows, rate, cbmRate = null, canManage, initialEdi
 function MarkupCell({ cost, sell }: { cost: number; sell: number }) {
   const m = markupPercent(cost, sell);
   return <td className={`px-3 py-2 text-right tabular-nums ${m == null ? "text-slate-400" : m < 0 ? "font-semibold text-rose-700" : ""}`}>{m == null ? "-" : `${fmt(m, 1)}%`}</td>;
+}
+
+function DeleteProductButton({ row }: { row: ProductRow }) {
+  const router = useRouter();
+  const { showToast } = useToast();
+  const [busy, setBusy] = useState(false);
+  async function remove() {
+    if (!window.confirm(`Hapus ${row.sku} ${row.name}?\n\nKalau barang ini pernah dipakai di penjualan atau dokumen stok, barang hanya dinonaktifkan supaya riwayatnya tetap utuh.`)) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/inventory/products/${encodeURIComponent(row.id)}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!json.success) return showToast(json.message || "Gagal menghapus barang.", "error");
+      showToast(json.data?.mode === "deleted" ? `${row.sku} dihapus.` : `${row.sku} sudah punya riwayat, jadi dinonaktifkan dan hilang dari daftar.`, "success");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button type="button" disabled={busy} onClick={remove} aria-label={`Hapus ${row.sku}`}
+      className="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-red-700 hover:bg-red-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-red-600 disabled:opacity-50">
+      {busy ? "Menghapus…" : "Hapus"}
+    </button>
+  );
 }
 
 function ProductEditor({ row, rate, cbmRate, categories, onDone }: { row: ProductRow; rate: number | null; cbmRate: number | null; categories: string[]; onDone: () => void }) {
