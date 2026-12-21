@@ -578,10 +578,10 @@ export function PenjualanForm({
 
     if (paymentMethod === "Tempo" && isPreOrder) {
       const minimumDp = preOrderMinimumDp(total);
-      if (initialPaymentAmount < minimumDp) {
+      if (minimumDp > 0 && initialPaymentAmount < minimumDp) {
         reasons.push(`PO: DP minimal ${PRE_ORDER_MIN_DP_PERCENT}% dari total (${rupiah(minimumDp)}).`);
       }
-      if (!dpProofUrl) {
+      if (initialPaymentAmount > 0 && !dpProofUrl) {
         reasons.push("PO: Upload bukti bayar DP.");
       }
     }
@@ -1584,7 +1584,7 @@ export function PenjualanForm({
                     <p className="text-sm font-bold text-slate-900">{isPreOrder ? "DP PO" : "Pembayaran awal / DP"}</p>
                     <p className="mt-1 text-xs text-slate-600">
                       {isPreOrder
-                        ? `Wajib, minimal ${PRE_ORDER_MIN_DP_PERCENT}% dari total (${rupiah(preOrderMinimumDp(total))}), dengan bukti bayar. Sisa dilunasi saat barang diambil.`
+                        ? "Boleh Rp0. Kalau ada DP, upload bukti bayarnya. Sisa dilunasi saat barang diambil."
                         : "Opsional. Sisa pembayaran otomatis dicatat sebagai piutang Tempo."}
                     </p>
                   </div>

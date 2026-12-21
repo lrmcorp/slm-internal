@@ -1,6 +1,6 @@
-/** PO (pesanan): DP minimal 35% dari total dengan bukti bayar; sisa dilunasi saat barang diambil. */
+/** PO (pesanan): DP boleh Rp0. Bila ada DP, wajib bukti bayar; sisa dilunasi saat barang diambil. */
 /** Minimal DP PO dalam persen dari total. */
-export const PRE_ORDER_MIN_DP_PERCENT = 35;
+export const PRE_ORDER_MIN_DP_PERCENT = 0;
 export const PRE_ORDER_MIN_DP_RATIO = PRE_ORDER_MIN_DP_PERCENT / 100;
 
 export function preOrderMinimumDp(total: number): number {
@@ -18,8 +18,8 @@ export function preOrderProblem(
   const dp = Number(input.initialPaymentAmount || 0);
   const minimum = preOrderMinimumDp(total);
   const rupiah = (value: number) => `Rp${Math.round(value).toLocaleString("id-ID")}`;
-  if (dp < minimum) return `DP PO minimal ${PRE_ORDER_MIN_DP_PERCENT}% dari total: ${rupiah(minimum)}.`;
+  if (minimum > 0 && dp < minimum) return `DP PO minimal ${PRE_ORDER_MIN_DP_PERCENT}% dari total: ${rupiah(minimum)}.`;
   if (dp >= total) return "DP sudah sama dengan total. Pakai pembayaran Cash atau TF, bukan PO.";
-  if (!String(input.dpProofUrl || "").trim()) return "Upload bukti bayar DP untuk PO.";
+  if (dp > 0 && !String(input.dpProofUrl || "").trim()) return "Upload bukti bayar DP untuk PO.";
   return null;
 }
