@@ -17,7 +17,7 @@ const qty = (value: number) => value.toLocaleString("id-ID", { maximumFractionDi
 function poHref(status: string, view: string) {
   const params = new URLSearchParams();
   if (status !== "menunggu") params.set("status", status);
-  if (view === "barang") params.set("lihat", "barang");
+  if (view === "po") params.set("lihat", "po");
   const query = params.toString();
   return query ? `/penjualan/po?${query}` : "/penjualan/po";
 }
@@ -26,12 +26,34 @@ function customerList(group: PreOrderProductGroup) {
   return group.customers.map((c) => `${c.name}${c.source ? " (MJ)" : ""} ${qty(c.quantity)}`).join(" · ");
 }
 
-/** Rekap per kode barang: siapa yang pesan, total nominal, total karton. */
-function ProductView({ groups, unitLabel }: { groups: PreOrderProductGroup[]; unitLabel: (g: PreOrderProductGroup) => string }) {
+/** "2 krt + 10" dari jumlah dan isi per koli; null bila isi per koli tidak diketahui. */
+function koliBreakdown(quantity: number, perKoli: number | null | undefined) {
+  if (!perKoli || perKoli <= 0) return null;
+  const full = Math.floor(quantity / perKoli + 1e-9);
+  const rest = Math.round((quantity - full * perKoli) * 100) / 100;
+  if (full === 0) return "< 1 krt";
+  return `${full} krt${rest > 0 ? ` + ${qty(rest)}` : ""}`;
+}
+
+const shortDate = (value: string) => formatNotaDate(value.length === 10 ? `${value}T12:00:00+07:00` : value);
+
+function DueBadge({ due }: { due: string | null }) {
+  if (!due) return <span className="text-slate-700">-</span>;
+  const info = deadlineInfo(due);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-x-1.5">
+      <span className="font-medium text-slate-900">{shortDate(due)}</span>
+      <span className={`rounded-full px-2 py-0.5 text-xs font-bold ring-1 ring-inset ${URGENCY_STYLE[info.urgency].badge}`}>{info.text}</span>
+    </span>
+  );
+}
+
+/** Ringkasan per kode barang: karton, target ambil terdekat, PO terlama, customer, nominal. */
+function ProductView({ groups }: { groups: PreOrderProductGroup[] }) {
   const totalNominal = groups.reduce((sum, g) => sum + g.nominal, 0);
   const koliKnown = groups.filter((g) => g.koli != null);
   const totalKoli = koliKnown.reduce((sum, g) => sum + (g.koli ?? 0), 0);
-  const koliText = (g: PreOrderProductGroup) => (g.koli == null ? "– krt" : `${qty(g.koli)} krt`);
+  const koliText = (g: PreOrderProductGroup) => koliBreakdown(g.quantity, g.perKoli) ?? "– krt";
   if (groups.length === 0) {
     return (
       <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
@@ -41,27 +63,39 @@ function ProductView({ groups, unitLabel }: { groups: PreOrderProductGroup[]; un
   }
   return (
     <>
-      <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
-        <span><b className="tabular-nums text-slate-900">{groups.length}</b> kode barang</span>
-        <span>Total PO <b className="tabular-nums text-slate-900">{rupiah(totalNominal)}</b></span>
-        <span>Total karton <b className="tabular-nums text-slate-900">{qty(Math.round(totalKoli * 10) / 10)}</b>{koliKnown.length < groups.length ? ` (${groups.length - koliKnown.length} barang belum ada isi per koli)` : ""}</span>
-      </p>
+      <dl className="mb-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
+        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+          <dt className="text-xs text-slate-700">Kode barang</dt>
+          <dd className="text-lg font-bold tabular-nums text-slate-900">{groups.length}</dd>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+          <dt className="text-xs text-slate-700">Total karton</dt>
+          <dd className="text-lg font-bold tabular-nums text-slate-900">{qty(Math.round(totalKoli * 10) / 10)}</dd>
+        </div>
+        <div className="col-span-2 rounded-xl border border-slate-200 bg-white px-3 py-2 sm:col-span-1">
+          <dt className="text-xs text-slate-700">Total PO</dt>
+          <dd className="text-lg font-bold tabular-nums text-slate-900 [overflow-wrap:anywhere]">{rupiah(totalNominal)}</dd>
+        </div>
+      </dl>
+      {koliKnown.length < groups.length && <p className="mb-3 text-xs text-slate-700">{groups.length - koliKnown.length} barang belum ada isi per koli di Master Barang, jadi kartonnya belum dihitung.</p>}
 
       <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white xl:block">
         <table className="w-full table-fixed text-sm">
           <colgroup>
-            <col className="w-72" />
-            <col />
+            <col className="w-64" />
+            <col className="w-36" />
+            <col className="w-52" />
             <col className="w-32" />
-            <col className="w-28" />
-            <col className="w-40" />
+            <col />
+            <col className="w-36" />
           </colgroup>
           <thead className="border-b border-slate-200 bg-slate-50 text-left text-xs font-semibold text-slate-700">
             <tr>
               <th scope="col" className="px-4 py-2.5">Barang</th>
+              <th scope="col" className="px-3 py-2.5 text-right">Karton · jumlah</th>
+              <th scope="col" className="px-3 py-2.5">Target terdekat</th>
+              <th scope="col" className="px-3 py-2.5">PO terlama</th>
               <th scope="col" className="px-3 py-2.5">Customer</th>
-              <th scope="col" className="px-3 py-2.5 text-right">Jumlah</th>
-              <th scope="col" className="px-3 py-2.5 text-right">Karton</th>
               <th scope="col" className="px-4 py-2.5 text-right">Nominal PO</th>
             </tr>
           </thead>
@@ -69,12 +103,16 @@ function ProductView({ groups, unitLabel }: { groups: PreOrderProductGroup[]; un
             {groups.map((g) => (
               <tr key={g.code} className="align-top">
                 <td className="px-4 py-2.5">
-                  <p className="truncate font-semibold text-slate-900">{g.name || g.code}</p>
+                  <p className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{g.name || g.code}</p>
                   <p className="text-xs text-slate-700"><span className="font-mono">{g.code}</span> · {g.poCount} PO</p>
                 </td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
+                  <p className="font-bold text-slate-900">{koliText(g)}</p>
+                  <p className="text-xs text-slate-700">{qty(g.quantity)} {g.unit ?? ""}</p>
+                </td>
+                <td className="px-3 py-2.5"><DueBadge due={g.nearestDue} /></td>
+                <td className="whitespace-nowrap px-3 py-2.5 text-slate-900">{g.oldestPoAt ? shortDate(g.oldestPoAt) : "-"}</td>
                 <td className="px-3 py-2.5 text-slate-800">{customerList(g)}</td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums text-slate-900">{qty(g.quantity)} {unitLabel(g)}</td>
-                <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-slate-900">{koliText(g)}</td>
                 <td className="whitespace-nowrap px-4 py-2.5 text-right font-bold tabular-nums text-slate-900">{rupiah(g.nominal)}</td>
               </tr>
             ))}
@@ -86,13 +124,26 @@ function ProductView({ groups, unitLabel }: { groups: PreOrderProductGroup[]; un
         {groups.map((g) => (
           <li key={g.code} className="px-4 py-3">
             <div className="flex items-start justify-between gap-3">
-              <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{g.name || g.code}</p>
-              <p className="shrink-0 font-bold tabular-nums text-slate-900">{rupiah(g.nominal)}</p>
+              <div className="min-w-0">
+                <p className="font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">{g.name || g.code}</p>
+                <p className="mt-0.5 text-xs text-slate-700"><span className="font-mono">{g.code}</span> · {g.poCount} PO · {rupiah(g.nominal)}</p>
+              </div>
+              <div className="shrink-0 text-right tabular-nums">
+                <p className="text-base font-bold text-slate-900">{koliText(g)}</p>
+                <p className="text-xs text-slate-700">{qty(g.quantity)} {g.unit ?? ""}</p>
+              </div>
             </div>
-            <p className="mt-0.5 text-xs text-slate-700">
-              <span className="font-mono">{g.code}</span> · {qty(g.quantity)} {unitLabel(g)} · <b className="text-slate-900">{koliText(g)}</b> · {g.poCount} PO
-            </p>
-            <p className="mt-1 text-sm text-slate-800 [overflow-wrap:anywhere]">{customerList(g)}</p>
+            <dl className="mt-2 grid grid-cols-2 gap-2 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+              <div>
+                <dt className="text-xs text-slate-700">Target terdekat</dt>
+                <dd className="mt-0.5"><DueBadge due={g.nearestDue} /></dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-700">PO terlama</dt>
+                <dd className="mt-0.5 font-medium text-slate-900">{g.oldestPoAt ? shortDate(g.oldestPoAt) : "-"}</dd>
+              </div>
+            </dl>
+            <p className="mt-2 text-sm text-slate-800 [overflow-wrap:anywhere]">{customerList(g)}</p>
           </li>
         ))}
       </ul>
@@ -105,12 +156,7 @@ type GlanceItem = { code: string; name: string | null; quantity: number; unit: s
 
 /** "2 krt + 10" dari jumlah dan isi per koli di Master Barang; null bila isi per koli belum diisi. */
 function itemKoliText(item: GlanceItem, koli: KoliMap) {
-  const perKoli = koli.get(item.code.trim().toUpperCase())?.unitsPerKoli;
-  if (!perKoli || perKoli <= 0) return null;
-  const full = Math.floor(item.quantity / perKoli + 1e-9);
-  const rest = Math.round((item.quantity - full * perKoli) * 100) / 100;
-  if (full === 0) return "< 1 krt";
-  return `${full} krt${rest > 0 ? ` + ${qty(rest)}` : ""}`;
+  return koliBreakdown(item.quantity, koli.get(item.code.trim().toUpperCase())?.unitsPerKoli);
 }
 
 /** Barang PO langsung terlihat: kode, nama, jumlah + satuan, dan karton. */
@@ -164,7 +210,7 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
   if (!can(user, "penjualan.create")) redirect("/no-access");
   const params = await searchParams;
   const requested = params?.status;
-  const view = params?.lihat === "barang" ? "barang" : "po";
+  const view = params?.lihat === "po" ? "po" : "barang";
   const status: PreOrderStatus | "semua" = requested === "lunas" || requested === "semua" ? requested : "menunggu";
   const rows = await listPreOrders(status, view === "barang" ? 500 : 100);
   const koliBySku = await loadKoliBySku(rows.flatMap((row) => row.summary?.items.map((item) => item.code) ?? []));
@@ -200,7 +246,7 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
       </nav>
 
       <nav aria-label="Tampilan" className="mb-4 ml-0 grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 sm:ml-2 sm:inline-grid sm:w-auto">
-        {([["po", "Per PO"], ["barang", "Per barang"]] as const).map(([key, label]) => (
+        {([["barang", "Ringkasan barang"], ["po", "Per PO"]] as const).map(([key, label]) => (
           <Link
             key={key}
             href={poHref(status, key)}
@@ -213,7 +259,7 @@ export default async function PreOrderListPage({ searchParams }: { searchParams?
       </nav>
 
       {view === "barang" ? (
-        <ProductView groups={groups} unitLabel={(g) => g.unit ?? ""} />
+        <ProductView groups={groups} />
       ) : (<>
       {status === "menunggu" && waiting.length > 0 && (
         <p className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-sm text-slate-700">
