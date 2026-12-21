@@ -33,7 +33,7 @@ export function ConfirmShipmentButton({ id }: { id: string }) {
   return (
     <span className="inline-flex flex-col gap-1">
       <button type="button" disabled={busy} onClick={() => run(`/api/toko-bawah/shipments/${id}`, { method: "PATCH" })} className={`${button} bg-brand-700 text-white hover:bg-brand-800`}>
-        Sudah dicek, tandai selesai
+        Sudah dicek
       </button>
       {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
     </span>
@@ -45,7 +45,7 @@ export function TokoBawahSettingsCard({ phone, link, autoReady }: { phone: strin
   const [value, setValue] = useState(phone);
   const [copied, setCopied] = useState(false);
   return (
-    <section aria-labelledby="pengaturan-toko-bawah" className="rounded-xl border border-slate-200 bg-white p-4">
+    <section aria-labelledby="pengaturan-toko-bawah" className={phone ? "p-4" : "rounded-xl border border-slate-200 bg-white p-4"}>
       <h2 id="pengaturan-toko-bawah" className="font-semibold text-slate-900">Nomor WhatsApp dan link toko bawah</h2>
       <div className="mt-3 flex flex-wrap items-end gap-2">
         <div className="min-w-0 flex-1 basis-52">
@@ -56,7 +56,7 @@ export function TokoBawahSettingsCard({ phone, link, autoReady }: { phone: strin
           Simpan
         </button>
       </div>
-      {!autoReady && <p className="mt-2 text-sm text-amber-900">WhatsApp otomatis belum aktif di server. Pesanan tetap bisa dikirim lewat tombol &quot;Kirim lewat WhatsApp&quot;.</p>}
+      {!autoReady && <p className="mt-2 text-sm text-amber-900">WhatsApp otomatis belum aktif di server. Pesanan tetap bisa dikirim lewat tombol &quot;Kirim ulang ke WA&quot;.</p>}
       {link ? (
         <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span className="min-w-0 flex-1 basis-52 break-all font-mono text-slate-800">{link}</span>

@@ -32,33 +32,34 @@ function Shipment({ row, canEditSale }: { row: ShipmentRow; canEditSale: boolean
           <img src={row.photoUrl} alt="Foto nota toko bawah" className="h-16 w-16 rounded-lg border border-slate-200 object-cover sm:h-20 sm:w-20" />
         </a>
         <div className="min-w-0 flex-1">
-          <div className="flex items-start justify-between gap-3">
-            <p className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">{customers.join(", ")}</p>
-            <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ring-1 ring-inset ${style.badge}`}>{style.text}</span>
-          </div>
+          <span className={`inline-block rounded-full px-2 py-0.5 text-xs font-bold ring-1 ring-inset ${style.badge}`}>{style.text}</span>
+          <p className="mt-1 font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">{customers.join(", ")}</p>
           <p className="mt-0.5 text-xs text-slate-700">
             {row.notaNumber ? <>No. <span className="font-mono">{row.notaNumber}</span> · </> : null}
-            Diisi {row.submittedVia === "link" ? `toko bawah (${row.submittedName})` : row.submittedName}, {time(row.createdAt)}
+            {row.submittedVia === "link" && row.submittedName !== "Toko bawah" ? `Toko bawah (${row.submittedName})` : row.submittedVia === "link" ? "Toko bawah" : row.submittedName}, {time(row.createdAt)}
             {row.confirmedName ? ` · dicek ${row.confirmedName}` : ""}
           </p>
-          {row.aiStatus !== "cocok" && row.aiNote && <p className="mt-1 text-sm text-slate-900">{row.aiNote}</p>}
         </div>
       </div>
-      <ul className="mt-2 space-y-1 text-sm">
+      {row.aiStatus !== "cocok" && row.aiNote && <p className="mt-2 text-sm text-slate-900">{row.aiNote}</p>}
+      <ul className="mt-2 divide-y divide-slate-100 rounded-lg bg-slate-50 text-sm">
         {row.requests.map((r) => {
           const short = r.suppliedQty < r.requestedQty;
           return (
-            <li key={r.id} className="flex flex-wrap gap-x-2 text-slate-900">
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {canEditSale ? <Link href={`/penjualan/${r.salesRecordId}`} className="underline underline-offset-2 hover:text-slate-950">{r.transactionNumber || "Draft"}</Link> : <span>{r.transactionNumber || "Draft"}</span>}
-                {" · "}{r.customerName} · <span className="font-mono">{r.productRef}</span> {r.productName}
+            <li key={r.id} className="flex items-start justify-between gap-3 px-3 py-2">
+              <div className="min-w-0">
+                <p className="text-slate-900 [overflow-wrap:anywhere]">{r.customerName} · {r.productName}</p>
+                <p className="text-xs text-slate-700">
+                  {canEditSale ? <Link href={`/penjualan/${r.salesRecordId}`} className="underline underline-offset-2 hover:text-slate-950">{r.transactionNumber || "Draft"}</Link> : <span>{r.transactionNumber || "Draft"}</span>}
+                  {" · "}<span className="font-mono">{r.productRef}</span>
+                  {r.invoiceAdjust === "disesuaikan" && " · jumlah di nota sudah dikurangi"}
+                  {r.invoiceAdjust === "manual_selesai" && " · nota sudah diubah manual"}
+                </p>
+                {r.invoiceAdjust === "manual" && <p className="text-xs font-semibold text-amber-900">Ubah nota manual: {r.invoiceAdjustNote}</p>}
+              </div>
+              <span className={`shrink-0 text-right tabular-nums ${short ? "font-semibold text-red-800" : "text-slate-800"}`}>
+                {qty(r.suppliedQty)}/{qty(r.requestedQty)}{r.unit ? <span className="block text-xs font-normal text-slate-700">{r.unit}</span> : null}
               </span>
-              <span className={short ? "font-semibold text-red-800" : "text-slate-800"}>
-                {qty(r.suppliedQty)} dari {qty(r.requestedQty)}{r.unit ? ` ${r.unit}` : ""}
-              </span>
-              {r.invoiceAdjust === "disesuaikan" && <span className="text-xs text-slate-700">· jumlah di nota sudah dikurangi</span>}
-              {r.invoiceAdjust === "manual" && <span className="text-xs font-semibold text-amber-900">· ubah nota manual: {r.invoiceAdjustNote}</span>}
-              {r.invoiceAdjust === "manual_selesai" && <span className="text-xs text-slate-700">· nota sudah diubah manual</span>}
             </li>
           );
         })}
@@ -83,17 +84,24 @@ export default async function TokoBawahPage({ searchParams }: { searchParams?: P
     <AppShell>
       <header className="mb-4">
         <h2 className="text-xl font-bold text-slate-900">Toko Bawah</h2>
-        <p className="mt-1 text-sm text-slate-800">Barang yang stoknya kosong di penjualan otomatis dipesan ke toko bawah lewat WhatsApp. Toko bawah mengisi jumlah yang ada dan memfoto notanya, atau Admin mengisinya di sini.</p>
+        <p className="mt-1 text-sm text-slate-800">Stok kosong otomatis dipesan ke toko bawah. Kalau toko bawah sibuk, isi di sini lalu foto notanya.</p>
       </header>
 
-      {isOwner && <div className="mb-5"><TokoBawahSettingsCard phone={settings.phone} link={link} autoReady={getWhatsappProviderStatus().ready} /></div>}
+      {isOwner && (settings.phone ? (
+        <details className="mb-5 rounded-xl border border-slate-200 bg-white">
+          <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold text-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700">Pengaturan WA dan link toko bawah</summary>
+          <div className="border-t border-slate-100"><TokoBawahSettingsCard phone={settings.phone} link={link} autoReady={getWhatsappProviderStatus().ready} /></div>
+        </details>
+      ) : (
+        <div className="mb-5"><TokoBawahSettingsCard phone={settings.phone} link={link} autoReady={getWhatsappProviderStatus().ready} /></div>
+      ))}
 
       <section aria-labelledby="pesanan-menunggu" className="mb-6">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-          <h3 id="pesanan-menunggu" className="font-semibold text-slate-900">Pesanan menunggu ({requests.length})</h3>
+          <h3 id="pesanan-menunggu" className="text-lg font-semibold text-slate-900">Pesanan menunggu <span className="text-slate-700">({requests.length})</span></h3>
           {waHref && settings.phone && (
             <a href={waHref} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700">
-              Kirim lewat WhatsApp
+              Kirim ulang ke WA
             </a>
           )}
         </div>
@@ -101,7 +109,7 @@ export default async function TokoBawahPage({ searchParams }: { searchParams?: P
       </section>
 
       <section aria-labelledby="kiriman-toko-bawah">
-        <h3 id="kiriman-toko-bawah" className="mb-2 font-semibold text-slate-900">Kiriman dan nota</h3>
+        <h3 id="kiriman-toko-bawah" className="mb-2 text-lg font-semibold text-slate-900">Kiriman dan nota</h3>
         <nav aria-label="Filter kiriman" className="mb-3 grid grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1 sm:inline-grid sm:w-auto">
           {tabs.map((tab) => (
             <Link key={tab.key} href={tab.key === "perlu_cek" ? "/penjualan/toko-bawah" : "/penjualan/toko-bawah?kiriman=semua"} aria-current={filter === tab.key ? "page" : undefined}

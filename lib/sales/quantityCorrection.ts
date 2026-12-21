@@ -81,11 +81,12 @@ export async function applySaleQuantityCorrection(
 
   // 2. Jurnal penjualan lama dibalik; kunci sumbernya dipindah supaya jurnal baru bisa diposting dengan total baru.
   if (row.journalEntryId) {
+    // Kunci dipindah sebelum dibalik: jurnal pembalik memakai sourceId lama + "-REV", jadi koreksi kedua pada nota yang sama tidak bentrok.
+    await prisma.journalEntry.update({ where: { id: row.journalEntryId }, data: { sourceId: `${row.id}:sebelum-koreksi-${Date.now()}` } });
     const journal = await prisma.journalEntry.findUnique({ where: { id: row.journalEntryId }, select: { status: true, reversedByJournalId: true } });
     if (journal && journal.status !== "REVERSED" && !journal.reversedByJournalId) {
       await reverseJournalEntry(row.journalEntryId, actor, reason);
     }
-    await prisma.journalEntry.update({ where: { id: row.journalEntryId }, data: { sourceId: `${row.id}:sebelum-koreksi-${Date.now()}` } });
   }
 
   const metadata = row.integrationMetadata && typeof row.integrationMetadata === "object" ? row.integrationMetadata as Record<string, unknown> : {};
