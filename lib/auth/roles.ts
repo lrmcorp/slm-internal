@@ -1,4 +1,4 @@
-export const ROLES = ["OWNER", "SUPERVISOR", "ADMIN", "FINANCE", "MANAGER", "DELIVERY_DRIVER", "GUDANG", "VIEWER"] as const;
+export const ROLES = ["OWNER", "SUPERVISOR", "ADMIN", "FINANCE", "MANAGER", "DELIVERY_DRIVER", "GUDANG", "TOKO_BAWAH", "VIEWER"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ALL_PERMISSIONS = [
@@ -29,6 +29,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   MANAGER: "Manager",
   DELIVERY_DRIVER: "Petugas DO",
   GUDANG: "Gudang",
+  TOKO_BAWAH: "Toko Bawah",
   VIEWER: "Viewer"
 };
 
@@ -89,6 +90,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
   DELIVERY_DRIVER: ["do.view", "do.process", "inventory.stock.view", "inventory.movement.view"],
   // Gudang: memproses permintaan barang dari sales. Yang juga packing DO diberi role tambahan Petugas DO.
   GUDANG: ["gudang.request.process", "inventory.stock.view", "inventory.movement.view", "inventory.transfer"],
+  // Toko bawah: hanya halaman surat jalan dan invoice toko bawah (/toko-bawah), tanpa menu lain.
+  TOKO_BAWAH: [],
   VIEWER: []
 };
 
@@ -134,6 +137,7 @@ export function landingPageForRole(role: Role) {
   if (role === "MANAGER") return "/approval";
   if (role === "DELIVERY_DRIVER") return "/delivery-orders";
   if (role === "GUDANG") return "/gudang";
+  if (role === "TOKO_BAWAH") return "/toko-bawah";
   return "/no-access";
 }
 

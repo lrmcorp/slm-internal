@@ -21,7 +21,7 @@ export type UserRow = {
 };
 
 /** Role yang bisa dirangkap (Super Admin hanya bisa jadi role utama; Viewer tidak menambah hak). */
-const EXTRA_ROLE_OPTIONS = ROLES.filter((r) => r !== "OWNER" && r !== "VIEWER");
+const EXTRA_ROLE_OPTIONS = ROLES.filter((r) => r !== "OWNER" && r !== "VIEWER" && r !== "TOKO_BAWAH");
 
 /** Kotak centang role tambahan (rangkap jabatan). */
 function ExtraRolesPicker({ primary, value, onChange, idPrefix }: { primary: Role; value: Role[]; onChange: (next: Role[]) => void; idPrefix: string }) {

@@ -16,6 +16,7 @@ enum Role {
   DELIVERY_DRIVER
   VIEWER
   GUDANG
+  TOKO_BAWAH
 }
 
 enum ApprovalStatus {

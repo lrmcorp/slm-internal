@@ -80,6 +80,16 @@ function withOwnerSessionRenewed(request: NextRequest, response: NextResponse) {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // Role Toko Bawah hanya boleh membuka halaman toko bawah dan API-nya.
+  if (readRoleSafely(request) === "TOKO_BAWAH") {
+    if (pathname.startsWith("/api/")) {
+      if (!pathname.startsWith("/api/auth/") && !pathname.startsWith("/api/toko-bawah/link/")) {
+        return NextResponse.json({ success: false, message: "Akun Toko Bawah hanya bisa membuka halaman toko bawah.", code: "FORBIDDEN" }, { status: 403 });
+      }
+    } else if (pathname !== "/toko-bawah" && !pathname.startsWith("/toko-bawah/") && pathname !== "/login" && !pathname.startsWith("/_next/") && !pathname.startsWith("/uploads/") && !pathname.startsWith("/brand/") && !pathname.startsWith("/pwa-") && !/\.(ico|svg|png|webmanifest|js)$/.test(pathname)) {
+      return NextResponse.redirect(new URL("/toko-bawah", request.url));
+    }
+  }
   if (pathname.startsWith("/api/") || pathname.startsWith("/_next/") || pathname.startsWith("/uploads/") || pathname.startsWith("/downloads/") || pathname.startsWith("/brand/") || pathname === "/" || pathname === "/no-access" || pathname === "/login" || pathname.startsWith("/toko-bawah/") || pathname === "/favicon.ico" || pathname === "/icon.svg" || pathname === "/brand-icon.svg" || pathname === "/manifest.webmanifest" || pathname === "/sw.js" || pathname.startsWith("/pwa-icon/") || pathname.startsWith("/pwa-splash/")) return NextResponse.next();
   const provider = resolveAuthProvider();
   const trustedHeaderMode = provider === "trusted_header";

@@ -360,3 +360,50 @@ export async function tokoBawahStatusForSale(saleId: string) {
     invoiceAdjust: row.invoiceAdjust, invoiceAdjustNote: row.invoiceAdjustNote
   }));
 }
+
+export type HistoryStatus = "belum_invoice" | "perlu_cek" | "selesai";
+
+/**
+ * Riwayat surat jalan untuk Super Admin, per hari (WIB), dengan status:
+ * belum diinvoice, invoice perlu dicek, atau selesai (invoice cocok / sudah dicek).
+ * Nilai jual dihitung dari harga di nota penjualan × jumlah yang dikirim toko bawah.
+ */
+export async function listShipmentHistory(options: { from: Date; to: Date; status?: HistoryStatus }) {
+  const statusWhere: Prisma.TokoBawahShipmentWhereInput =
+    options.status === "belum_invoice" ? { invoiceId: null }
+    : options.status === "selesai" ? { invoice: { aiStatus: "cocok" } }
+    : options.status === "perlu_cek" ? { invoiceId: { not: null }, invoice: { aiStatus: { not: "cocok" } } }
+    : {};
+  const rows = await prisma.tokoBawahShipment.findMany({
+    where: { createdAt: { gte: options.from, lt: options.to }, ...statusWhere },
+    orderBy: { createdAt: "desc" },
+    take: 500,
+    include: { ...shipmentInclude, invoice: { select: { id: true, aiStatus: true, invoiceNumber: true, photoUrl: true, createdAt: true, confirmedName: true } } }
+  });
+  const saleIds = Array.from(new Set(rows.flatMap((row) => row.requests.map((r) => r.salesRecordId))));
+  const items = saleIds.length
+    ? await prisma.salesRecordItem.findMany({ where: { salesRecordId: { in: saleIds } }, select: { salesRecordId: true, productRef: true, quantity: true, unitPrice: true, discount: true } })
+    : [];
+  const unitNet = new Map<string, number>();
+  for (const item of items) {
+    const quantity = num(item.quantity);
+    const net = quantity > 0 ? (num(item.unitPrice) * quantity - num(item.discount)) / quantity : num(item.unitPrice);
+    unitNet.set(`${item.salesRecordId}|${item.productRef}`, net);
+  }
+  return rows.map((row) => {
+    const status: HistoryStatus = !row.invoice ? "belum_invoice" : row.invoice.aiStatus === "cocok" ? "selesai" : "perlu_cek";
+    const requests = row.requests.map((r) => {
+      const mapped = mapRequest(r);
+      const price = unitNet.get(`${r.salesRecordId}|${r.productRef}`) ?? 0;
+      return { ...mapped, value: Math.round(price * mapped.suppliedQty) };
+    });
+    return {
+      ...mapShipment(row),
+      requests,
+      status,
+      value: requests.reduce((sum, r) => sum + r.value, 0),
+      invoice: row.invoice ? { ...row.invoice, createdAt: row.invoice.createdAt.toISOString(), aiStatus: row.invoice.aiStatus as InvoiceStatus } : null
+    };
+  });
+}
+export type HistoryRow = Awaited<ReturnType<typeof listShipmentHistory>>[number];
