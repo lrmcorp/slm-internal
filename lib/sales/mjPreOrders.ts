@@ -26,6 +26,20 @@ const orderSchema = z.object({
 });
 
 export const mjPreOrderSyncSchema = z.object({ orders: z.array(orderSchema).max(1000) });
+
+/** Baca kiriman MJ per PO: satu PO yang datanya tidak valid dilewati, PO lain tetap disimpan. */
+export function parseMjPreOrderPayload(body: unknown): { ok: true; orders: MjPreOrderInput[]; skipped: number } | { ok: false } {
+  const shape = z.object({ orders: z.array(z.unknown()).max(1000) }).safeParse(body);
+  if (!shape.success) return { ok: false };
+  const orders: MjPreOrderInput[] = [];
+  let skipped = 0;
+  for (const raw of shape.data.orders) {
+    const parsed = orderSchema.safeParse(raw);
+    if (parsed.success) orders.push(parsed.data);
+    else skipped += 1;
+  }
+  return { ok: true, orders, skipped };
+}
 export type MjPreOrderInput = z.infer<typeof orderSchema>;
 
 /** Simpan salinan PO dari MJ. Idempoten: id = id penjualan MJ. */
