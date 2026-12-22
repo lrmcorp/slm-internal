@@ -10,6 +10,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ ext
     const parsed = mjInvoiceSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new MjIntegrationError("VALIDATION_FAILED", "Payload revisi invoice tidak valid.", 400, parsed.error.flatten());
     const { external_reference } = await params;
-    return Response.json({ success: true, data: await reviseMjInvoice(decodeURIComponent(external_reference), parsed.data) });
+    const data = await reviseMjInvoice(decodeURIComponent(external_reference), parsed.data);
+    if (data.status !== "unchanged") void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(data.invoice.slm_id)).catch(() => undefined);
+    return Response.json({ success: true, data });
   } catch (error) { return mjErrorResponse(error); }
 }

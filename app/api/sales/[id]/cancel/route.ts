@@ -22,6 +22,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (sale?.source === "MJ") {
       const user = await getCurrentUser();
       await cancelMjInvoiceFromSlm(id, parsed.data.reason, { id: user.id, name: user.name, role: user.role });
+      void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(id)).catch(() => undefined);
       return NextResponse.json({ success: true, data: await getSalesRecord(id) });
     }
     const data = await cancelSalesRecord(id, parsed.data.reason);

@@ -42,17 +42,20 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     const sale = await prisma.salesRecord.findUnique({
       where: { id: saleId },
       select: {
-        id: true, transactionNumber: true, customerName: true, approvalStatus: true, source: true, isPreOrder: true, stockReleaseStatus: true,
+        id: true, transactionNumber: true, customerName: true, approvalStatus: true, source: true, isPreOrder: true, stockReleaseStatus: true, stockReleaseReference: true,
         items: { orderBy: { sortOrder: "asc" }, select: { productRef: true, quantity: true, unitSnapshot: true, manualProduct: true } }
       }
     });
     if (!sale) return;
     const existing = await prisma.tokoBawahRequest.findMany({ where: { salesRecordId: saleId } });
-    const inactive = sale.approvalStatus === "cancelled" || sale.approvalStatus === "rejected" || sale.source === "MJ" || sale.isPreOrder;
+    // Invoice dari MJ ikut: MJ menjual dari stok MKR yang sama. PO (AJ maupun MJ) tidak, karena barangnya memang belum ada.
+    const inactive = sale.approvalStatus === "cancelled" || sale.approvalStatus === "rejected" || sale.isPreOrder;
     let shortages: Shortage[] = [];
     if (!inactive) {
       const { onHand, names } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
-      const released = sale.approvalStatus === "approved" && (sale.stockReleaseStatus === "released" || sale.stockReleaseStatus === "already_released");
+      const released = sale.approvalStatus === "approved" && (
+        sale.stockReleaseStatus === "released" || sale.stockReleaseStatus === "already_released" || await mjStockAlreadyReleased(sale)
+      );
       shortages = computeShortages(sale.items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);
@@ -93,6 +96,12 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
   } catch (error) {
     console.error("[toko-bawah] Gagal menyamakan permintaan:", error);
   }
+}
+
+/** Invoice MJ (record_only) memotong stok MKR lewat referensinya sendiri sebelum invoice dikirim. */
+async function mjStockAlreadyReleased(sale: { source: string | null; stockReleaseReference: string | null; stockReleaseStatus: string | null }) {
+  if (sale.source !== "MJ" || !sale.stockReleaseReference || sale.stockReleaseStatus === "reversed") return false;
+  return (await prisma.inventoryMovement.count({ where: { referenceType: "SALE", referenceNumber: sale.stockReleaseReference } })) > 0;
 }
 
 export function tokoBawahMessage(rows: { customerName: string; transactionNumber: string | null; productRef: string; productName: string; unit: string | null; requestedQty: number }[], link: string) {
@@ -207,7 +216,7 @@ async function adjustInvoice(saleId: string, productRef: string, shortfall: numb
     if (row.approvalStatus !== "approved") return manual(`Nota berstatus ${row.approvalStatus}.`);
     if (row.paymentMethod === "Tempo" || row.paymentMethod === "Split") return manual(`Nota ${row.paymentMethod}: ubah jumlah lewat Edit nota supaya pembayarannya ikut sesuai.`);
     if (row.syncTarget === "erp") return manual("Nota terhubung ERP: ubah jumlah lewat Edit nota.");
-    if (row.source === "MJ") return manual("Invoice MJ diubah dari MJ.");
+    if (row.source === "MJ") return manual("Invoice MJ: kurangi jumlahnya lewat Edit transaksi di MJ.");
     if (await prisma.salesReturn.count({ where: { salesRecordId: row.id, status: "POSTED" } })) return manual("Nota sudah punya retur.");
     const changes = plan.map((p) => ({ line: row.items.find((item) => item.id === p.id)!, oldQty: p.oldQty, newQty: p.newQty }));
     await applySaleQuantityCorrection(row, changes, actor, {

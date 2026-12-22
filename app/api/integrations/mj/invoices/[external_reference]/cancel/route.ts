@@ -9,6 +9,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ ext
     const parsed = mjCancelSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new MjIntegrationError("VALIDATION_FAILED", "Alasan cancel wajib diisi.", 400, parsed.error.flatten());
     const { external_reference } = await params;
-    return Response.json({ success: true, data: await cancelMjInvoice(await findMjInvoice(external_reference), parsed.data.reason, principal) });
+    const row = await findMjInvoice(external_reference);
+    const data = await cancelMjInvoice(row, parsed.data.reason, principal);
+    void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(row.id)).catch(() => undefined);
+    return Response.json({ success: true, data });
   } catch (error) { return mjErrorResponse(error); }
 }

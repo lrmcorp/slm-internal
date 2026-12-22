@@ -9,6 +9,8 @@ export async function POST(request: Request) {
     const parsed = mjInvoiceSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) throw new MjIntegrationError("VALIDATION_FAILED", "Payload invoice tidak valid.", 400, parsed.error.flatten());
     const result = await createOrResumeMjInvoice(parsed.data, principal);
+    // Hanya invoice baru: kiriman ulang dari MJ tidak menghitung ulang kekurangan dengan stok yang sudah berubah.
+    if (result.status === "created") void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(result.invoice.slm_id)).catch(() => undefined);
     return Response.json({ success: true, data: result }, { status: result.status === "created" ? 201 : 200 });
   } catch (error) { return mjErrorResponse(error); }
 }
