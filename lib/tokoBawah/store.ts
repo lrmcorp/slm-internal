@@ -55,7 +55,10 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     if (!inactive) {
       const { onHand, names } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
       const released = sale.approvalStatus === "approved" ? await deductedForSale(sale) : false;
-      shortages = computeShortages(sale.items.map((item) => {
+      // Draft tersimpan otomatis saat Admin masih mengetik barang baru ("Tali bh r", "Tali bh re", ...).
+      // Barang yang belum ada di Master Barang baru dipesan setelah nota final, supaya tidak jadi pesanan sampah.
+      const items = sale.approvalStatus === "draft" ? sale.items.filter((item) => names.has(refKey(item.productRef))) : sale.items;
+      shortages = computeShortages(items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);
         return { productRef: item.productRef, name, unit: item.unitSnapshot, quantity: num(item.quantity) };

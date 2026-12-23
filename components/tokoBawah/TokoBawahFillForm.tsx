@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { focusRing, shrinkPhoto } from "@/components/tokoBawah/photo";
 import { PhotoSubmitBar } from "@/components/tokoBawah/PhotoSubmitBar";
@@ -25,6 +25,13 @@ const box = "h-5 w-5 shrink-0 rounded border-slate-400 accent-brand-700";
  */
 export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCancel = false, allowDismiss = false }: { requests: FillRequest[]; endpoint: string; askName?: boolean; allowCancel?: boolean; allowDismiss?: boolean }) {
   const router = useRouter();
+  // Halaman yang dibiarkan terbuka di HP ikut diperbarui: saat dibuka lagi dan tiap 1 menit. Centangan tidak hilang.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === "visible") router.refresh(); };
+    document.addEventListener("visibilitychange", refresh);
+    const timer = window.setInterval(refresh, 60_000);
+    return () => { document.removeEventListener("visibilitychange", refresh); window.clearInterval(timer); };
+  }, [router]);
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, number>>({});
   const [name, setName] = useState(() => {
