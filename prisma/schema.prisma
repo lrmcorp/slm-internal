@@ -1705,7 +1705,14 @@ model SuratJalanBawah {
 /// Kekurangan stok satu barang di satu penjualan, diminta ke toko bawah.
 model TokoBawahRequest {
   id                String             @id @default(cuid())
-  salesRecordId     String
+  /// Kosong untuk Purchase Request (pesanan stok dari user, bukan dari penjualan).
+  salesRecordId     String?
+  purchaseRequestId String?
+  purchaseRequest   TokoBawahPurchaseRequest? @relation(fields: [purchaseRequestId], references: [id], onDelete: Cascade)
+  /// Purchase Request: owner menerima barang ke stok toko utama.
+  receivedAt        DateTime?
+  receivedName      String?
+  stockInReference  String?
   transactionNumber String?
   customerName      String
   productRef        String
@@ -1731,6 +1738,7 @@ model TokoBawahRequest {
   @@unique([salesRecordId, productRef])
   @@index([status, createdAt])
   @@index([shipmentId])
+  @@index([purchaseRequestId])
 }
 
 /// Satu kiriman toko bawah (satu nota tulisan), bisa memuat beberapa customer.
@@ -1775,4 +1783,15 @@ model TokoBawahInvoice {
   updatedAt     DateTime            @updatedAt
 
   @@index([aiStatus, createdAt])
+}
+
+/// Purchase Request ke toko bawah: pesanan stok oleh user (bukan dari penjualan).
+model TokoBawahPurchaseRequest {
+  id            String             @id @default(cuid())
+  number        String             @unique
+  createdById   String
+  createdByName String
+  note          String?
+  requests      TokoBawahRequest[]
+  createdAt     DateTime           @default(now())
 }

@@ -79,12 +79,14 @@ function Card({ row }: { row: HistoryRow }) {
             <div className="min-w-0">
               <p className="text-slate-900 [overflow-wrap:anywhere]">{r.customerName} · {r.productName}</p>
               <p className="text-xs text-slate-700">
-                <Link href={`/penjualan/${r.salesRecordId}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{r.transactionNumber || "Draft"}</Link> · <span className="font-mono">{r.productRef}</span>
+                {r.salesRecordId
+                  ? <Link href={`/penjualan/${r.salesRecordId}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{r.transactionNumber || "Draft"}</Link>
+                  : <span>PR {r.transactionNumber}{r.receivedAt ? " · diterima ke stok" : ""}</span>} · <span className="font-mono">{r.productRef}</span>
               </p>
             </div>
             <span className={`shrink-0 text-right tabular-nums ${r.suppliedQty < r.requestedQty ? "font-semibold text-red-800" : "text-slate-800"}`}>
               {qty(r.suppliedQty)}/{qty(r.requestedQty)} {r.unit}
-              <span className="block text-xs font-normal text-slate-700">{rupiah(r.value)}</span>
+              {r.salesRecordId && <span className="block text-xs font-normal text-slate-700">{rupiah(r.value)}</span>}
             </span>
           </li>
         ))}

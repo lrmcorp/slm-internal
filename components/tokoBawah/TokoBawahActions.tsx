@@ -61,6 +61,24 @@ export function ShipmentOkButton({ id, confirmed, manual }: { id: string; confir
   );
 }
 
+/** Owner: terima barang PR dari surat jalan; jumlah kiriman masuk stok toko utama. */
+export function ReceivePrButton({ shipmentId, count }: { shipmentId: string; count: number }) {
+  const { busy, error, run } = useAction();
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => { if (window.confirm(`Terima ${count} barang PR ke stok toko utama?`)) void run(`/api/toko-bawah/shipments/${shipmentId}/terima`, { method: "POST" }); }}
+        className={`${button} bg-brand-700 px-5 text-white hover:bg-brand-800`}
+      >
+        {busy ? "Menyimpan…" : `Terima ke stok (${count} barang PR)`}
+      </button>
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
 export function TokoBawahSettingsCard({ phone, link, autoReady }: { phone: string; link: string | null; autoReady: boolean }) {
   const { busy, error, run } = useAction();
   const [value, setValue] = useState(phone);

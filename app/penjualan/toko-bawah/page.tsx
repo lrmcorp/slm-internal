@@ -2,12 +2,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { TokoBawahFillForm } from "@/components/tokoBawah/TokoBawahFillForm";
-import { ConfirmButton, ShipmentOkButton, TokoBawahSettingsCard } from "@/components/tokoBawah/TokoBawahActions";
+import { ConfirmButton, ReceivePrButton, ShipmentOkButton, TokoBawahSettingsCard } from "@/components/tokoBawah/TokoBawahActions";
+import { PurchaseRequestForm } from "@/components/tokoBawah/PurchaseRequestForm";
+import { hasRole } from "@/lib/auth/roles";
+import { listProductOptions } from "@/lib/inventory/service";
 import { getCurrentUser } from "@/lib/auth/session";
 import { canUseSuratJalan } from "@/lib/suratJalan/access";
 import { getWhatsappProviderStatus } from "@/lib/whatsapp/whatsappClient";
 import { getTokoBawahSettings, tokoBawahLink } from "@/lib/tokoBawah/settings";
-import { listInvoices, listOpenRequests, listUninvoicedShipments, tokoBawahMessage, type InvoiceRow, type ShipmentRow } from "@/lib/tokoBawah/store";
+import { listInvoices, listOpenRequests, listPurchaseRequests, listUninvoicedShipments, tokoBawahMessage, type InvoiceRow, type PurchaseRequestRow, type ShipmentRow } from "@/lib/tokoBawah/store";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +38,7 @@ function Photo({ url, alt }: { url: string; alt: string }) {
 function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"]; canOpenSale: boolean }) {
   const groups = new Map<string, ShipmentRow["requests"]>();
   for (const r of requests) {
-    const key = r.customerName.trim().toLowerCase();
+    const key = `${r.purchaseRequestId ? "pr" : "jual"}|${r.customerName.trim().toLowerCase()}`;
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   let no = 0;
@@ -43,17 +46,19 @@ function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"
     <div className="space-y-3">
       {Array.from(groups.values()).map((items) => {
         const first = items[0];
-        const notas = Array.from(new Map(items.map((r) => [r.salesRecordId, r.transactionNumber || "Draft"])).entries());
+        const isPr = Boolean(first.purchaseRequestId);
+        const notas = Array.from(new Map(items.map((r) => [r.salesRecordId ?? r.purchaseRequestId ?? r.id, r.transactionNumber || "Draft"])).entries());
         const manyNotas = notas.length > 1;
         return (
           <section key={first.customerName} className="overflow-hidden rounded-lg border border-slate-200">
             <h4 className="flex flex-wrap items-baseline gap-x-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+              {isPr && <span className="rounded bg-sky-100 px-1.5 py-0.5 text-xs font-bold text-sky-900 ring-1 ring-inset ring-sky-300">PR</span>}
               <span className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{first.customerName}</span>
               <span className="text-xs text-slate-700">
                 {notas.map(([id, number], index) => (
                   <span key={id}>
                     {index > 0 && ", "}
-                    {canOpenSale ? <Link href={`/penjualan/${id}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{number}</Link> : number}
+                    {canOpenSale && !isPr ? <Link href={`/penjualan/${id}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{number}</Link> : number}
                   </span>
                 ))}
                 {" · "}{items.length} barang
@@ -72,6 +77,7 @@ function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"
                       {r.invoiceAdjust === "disesuaikan" && <p className="text-xs text-slate-700">Jumlah di nota sudah dikurangi</p>}
                       {r.invoiceAdjust === "manual_selesai" && <p className="text-xs text-slate-700">Nota sudah diubah manual</p>}
                       {r.invoiceAdjust === "manual" && <p className="text-xs font-semibold text-amber-900">Ubah nota manual: {r.invoiceAdjustNote}</p>}
+                      {isPr && r.receivedAt && <p className="text-xs font-semibold text-emerald-800">Diterima ke stok · {r.receivedName}</p>}
                     </div>
                     <p className="text-right tabular-nums">
                       <span className={`text-base font-bold ${short ? "text-red-800" : "text-slate-900"}`}>{qty(r.suppliedQty)}</span>
@@ -117,6 +123,7 @@ function SuratJalan({ row, canOpenSale, canOk }: { row: ShipmentRow; canOpenSale
   const customers = Array.from(new Set(row.requests.map((r) => r.customerName)));
   const manual = row.requests.some((r) => r.invoiceAdjust === "manual");
   const ok = Boolean(row.confirmedAt);
+  const prWaiting = row.requests.filter((r) => r.purchaseRequestId && !r.receivedAt);
   return (
     <li className={`border-l-4 px-4 py-4 ${ok ? "border-l-emerald-600" : "border-l-transparent"}`}>
       <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -133,6 +140,8 @@ function SuratJalan({ row, canOpenSale, canOk }: { row: ShipmentRow; canOpenSale
       </div>
       <PhotoBeside url={row.photoUrl} alt={`Foto surat jalan ${customers.join(", ")}`}>
         <ItemLines requests={row.requests} canOpenSale={canOpenSale} />
+        {canOk && prWaiting.length > 0 && <div className="mt-3"><ReceivePrButton shipmentId={row.id} count={prWaiting.length} /></div>}
+        {!canOk && prWaiting.length > 0 && <p className="mt-2 text-xs text-slate-700">Barang PR menunggu diterima owner.</p>}
         {manual && !canOk && <div className="mt-2"><ConfirmButton url={`/api/toko-bawah/shipments/${row.id}`} label="Nota sudah diubah" /></div>}
         {/* Di HP tombol ada di bawah daftar: dicek dulu dari foto ke barang terakhir, baru oke. */}
         {canOk && <div className="mt-3 lg:hidden"><ShipmentOkButton id={row.id} confirmed={ok} manual={manual} /></div>}
@@ -177,12 +186,54 @@ function Invoice({ row, canOpenSale }: { row: InvoiceRow; canOpenSale: boolean }
   );
 }
 
+const PR_STATUS: Record<string, { text: string; tone: string }> = {
+  menunggu: { text: "Menunggu surat jalan", tone: "text-slate-800" },
+  dikirim: { text: "Dikirim, belum diterima", tone: "text-amber-900" },
+  diterima: { text: "Diterima ke stok", tone: "text-emerald-800" },
+  batal: { text: "Batal", tone: "text-slate-600" },
+  diabaikan: { text: "Dihapus dari daftar", tone: "text-slate-600" }
+};
+
+function PurchaseRequestList({ rows }: { rows: PurchaseRequestRow[] }) {
+  return (
+    <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      {rows.map((row) => (
+        <li key={row.id} className="px-4 py-3">
+          <p className="text-sm">
+            <span className="font-mono font-semibold text-slate-900">{row.number}</span>
+            <span className="text-slate-700"> · {row.createdByName} · {time(row.createdAt)}</span>
+          </p>
+          {row.note && <p className="text-xs text-slate-700 [overflow-wrap:anywhere]">{row.note}</p>}
+          <ul className="mt-1 space-y-0.5 text-sm">
+            {row.items.map((item) => {
+              const state = PR_STATUS[item.receivedAt ? "diterima" : item.status] ?? PR_STATUS.menunggu;
+              return (
+                <li key={item.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="min-w-0 [overflow-wrap:anywhere]"><span className="font-mono font-semibold text-slate-900">{item.productRef}</span> <span className="text-slate-700">{item.productName}</span></span>
+                  <span className="tabular-nums text-slate-900">
+                    {item.suppliedQty != null ? `${qty(item.suppliedQty)}/` : ""}{qty(item.requestedQty)}{item.unit ? ` ${item.unit}` : ""}
+                    <span className={`ml-2 text-xs font-semibold ${state.tone}`}>{state.text}</span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export default async function TokoBawahPage({ searchParams }: { searchParams?: Promise<{ invoice?: string }> }) {
   const user = await getCurrentUser();
   if (!canUseSuratJalan(user)) redirect("/no-access");
   const isOwner = user.role === "OWNER" || user.role === "SUPERVISOR";
   const filter = (await searchParams)?.invoice === "semua" ? "semua" : "perlu_cek";
-  const [requests, shipments, invoices, settings] = await Promise.all([listOpenRequests(), listUninvoicedShipments(), listInvoices(filter), getTokoBawahSettings()]);
+  const canPr = hasRole(user, "OWNER") || hasRole(user, "SUPERVISOR") || hasRole(user, "ADMIN");
+  const [requests, shipments, invoices, settings, purchaseRequests, products] = await Promise.all([
+    listOpenRequests(), listUninvoicedShipments(), listInvoices(filter), getTokoBawahSettings(),
+    canPr ? listPurchaseRequests(15) : Promise.resolve([]), canPr ? listProductOptions() : Promise.resolve([])
+  ]);
   const link = settings.baseUrl ? tokoBawahLink(settings) : null;
   const waText = link && requests.length ? tokoBawahMessage(requests, link) : null;
   const waHref = waText && settings.phone ? `https://wa.me/${settings.phone}?text=${encodeURIComponent(waText)}` : null;
@@ -208,6 +259,17 @@ export default async function TokoBawahPage({ searchParams }: { searchParams?: P
           <div className="border-t border-slate-100">{settingsCard}</div>
         </details>
       ) : <div className="mb-5">{settingsCard}</div>)}
+
+      {canPr && (
+        <section aria-labelledby="purchase-request" className="mb-8">
+          <h3 id="purchase-request" className="mb-1 text-lg font-semibold text-slate-900">Purchase Request</h3>
+          <p className="mb-2 text-sm text-slate-800">Pesan stok ke toko bawah tanpa penjualan. Tampil di daftar toko bawah atas nama Anda; barangnya masuk stok toko utama setelah owner menekan Terima.</p>
+          <div className="mb-3 rounded-xl border border-slate-200 bg-white">
+            <PurchaseRequestForm products={products.map((p) => ({ sku: p.sku, name: p.name, unit: p.unit }))} />
+          </div>
+          {purchaseRequests.length > 0 && <PurchaseRequestList rows={purchaseRequests} />}
+        </section>
+      )}
 
       <section aria-labelledby="pesanan-menunggu" className="mb-8">
         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

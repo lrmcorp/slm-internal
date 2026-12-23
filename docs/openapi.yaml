@@ -1174,6 +1174,12 @@ paths:
   /api/toko-bawah/requests/{id}:
     delete:
       summary: Batalkan satu pesanan ke toko bawah.
+  /api/toko-bawah/purchase-requests:
+    post:
+      summary: "Owner/Admin: Purchase Request stok ke toko bawah tanpa penjualan. Body {items:[{sku,quantity}], note?}. Tampil di daftar toko bawah atas nama pembuatnya."
+  /api/toko-bawah/shipments/{id}/terima:
+    post:
+      summary: "Owner: terima barang Purchase Request dari surat jalan; jumlah kiriman masuk stok toko utama (aman diulang)."
   /api/toko-bawah/requests/dismiss:
     post:
       summary: "Owner: hapus pesanan dari daftar toko bawah (bukan permintaan stok toko bawah). Body {ids}. Stok dan nota tidak diubah; pesanan tidak muncul lagi walau nota diubah."

@@ -6,6 +6,7 @@ import { uploadReceipt } from "@/lib/opencloud/storage";
 import { readSuratJalanPhoto } from "@/lib/suratJalan/extract";
 import { nameSimilarity } from "@/lib/suratJalan/match";
 import { applySaleQuantityCorrection, lineTotal } from "@/lib/sales/quantityCorrection";
+import { createStockIn } from "@/lib/inventory/service";
 import { sendWhatsappMessage } from "@/lib/whatsapp/whatsappClient";
 import { getTokoBawahSettings, tokoBawahLink } from "@/lib/tokoBawah/settings";
 import { compareShipmentWithNota, computeShortages, reduceLines, refKey, type Shortage } from "@/lib/tokoBawah/shortage";
@@ -137,14 +138,14 @@ async function notifyTokoBawah(requestIds: string[]) {
 }
 
 export type OpenRequest = {
-  id: string; salesRecordId: string; transactionNumber: string | null; customerName: string;
+  id: string; salesRecordId: string | null; isPurchaseRequest: boolean; transactionNumber: string | null; customerName: string;
   productRef: string; productName: string; unit: string | null; requestedQty: number; notified: boolean; createdAt: string;
 };
 
 export async function listOpenRequests(): Promise<OpenRequest[]> {
   const rows = await prisma.tokoBawahRequest.findMany({ where: { status: "menunggu" }, orderBy: [{ createdAt: "asc" }], take: 300 });
   return rows.map((row) => ({
-    id: row.id, salesRecordId: row.salesRecordId, transactionNumber: row.transactionNumber, customerName: row.customerName,
+    id: row.id, salesRecordId: row.salesRecordId, isPurchaseRequest: Boolean(row.purchaseRequestId), transactionNumber: row.transactionNumber, customerName: row.customerName,
     productRef: row.productRef, productName: row.productName, unit: row.unit, requestedQty: num(row.requestedQty),
     notified: Boolean(row.notifiedAt), createdAt: row.createdAt.toISOString()
   }));
@@ -184,7 +185,8 @@ export async function submitShipment(input: { lines: { requestId: string; suppli
   // Invoice yang kurang kirim: jumlah barang diturunkan.
   for (const row of requests) {
     const shortfall = num(row.requestedQty) - suppliedById.get(row.id)!;
-    const result = shortfall > 0 ? await adjustInvoice(row.salesRecordId, row.productRef, shortfall, actor) : { status: "tidak_perlu", note: null };
+    // Purchase Request tidak punya nota penjualan, jadi tidak ada yang disesuaikan.
+    const result = shortfall > 0 && row.salesRecordId ? await adjustInvoice(row.salesRecordId, row.productRef, shortfall, actor) : { status: "tidak_perlu", note: null };
     await prisma.tokoBawahRequest.update({ where: { id: row.id }, data: { invoiceAdjust: result.status, invoiceAdjustNote: result.note } });
   }
 
@@ -321,7 +323,8 @@ const INVOICE_NEEDS_CHECK: Prisma.TokoBawahInvoiceWhereInput = { aiStatus: { in:
 
 function mapRequest(r: Prisma.TokoBawahRequestGetPayload<object>) {
   return {
-    id: r.id, salesRecordId: r.salesRecordId, transactionNumber: r.transactionNumber, customerName: r.customerName,
+    id: r.id, salesRecordId: r.salesRecordId, purchaseRequestId: r.purchaseRequestId, receivedAt: r.receivedAt?.toISOString() ?? null, receivedName: r.receivedName,
+    transactionNumber: r.transactionNumber, customerName: r.customerName,
     productRef: r.productRef, productName: r.productName, unit: r.unit,
     requestedQty: num(r.requestedQty), suppliedQty: num(r.suppliedQty), invoiceAdjust: r.invoiceAdjust, invoiceAdjustNote: r.invoiceAdjustNote
   };
@@ -404,7 +407,7 @@ export async function listShipmentHistory(options: { from: Date; to: Date; statu
     take: 500,
     include: { ...shipmentInclude, invoice: { select: { id: true, aiStatus: true, invoiceNumber: true, photoUrl: true, createdAt: true, confirmedName: true } } }
   });
-  const saleIds = Array.from(new Set(rows.flatMap((row) => row.requests.map((r) => r.salesRecordId))));
+  const saleIds = Array.from(new Set(rows.flatMap((row) => row.requests.flatMap((r) => (r.salesRecordId ? [r.salesRecordId] : [])))));
   const items = saleIds.length
     ? await prisma.salesRecordItem.findMany({ where: { salesRecordId: { in: saleIds } }, select: { salesRecordId: true, productRef: true, quantity: true, unitPrice: true, discount: true } })
     : [];
@@ -431,3 +434,105 @@ export async function listShipmentHistory(options: { from: Date; to: Date; statu
   });
 }
 export type HistoryRow = Awaited<ReturnType<typeof listShipmentHistory>>[number];
+
+async function mainStoreLocation() {
+  return (await prisma.inventoryLocation.findFirst({ where: { isActive: true, isDefault: true } }))
+    ?? (await prisma.inventoryLocation.findFirst({ where: { isActive: true, type: "STORE" }, orderBy: { createdAt: "asc" } }));
+}
+
+async function nextPurchaseRequestNumber() {
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date()).replace(/-/g, "");
+  const prefix = `PR-${day}-`;
+  const count = await prisma.tokoBawahPurchaseRequest.count({ where: { number: { startsWith: prefix } } });
+  return `${prefix}${String(count + 1).padStart(3, "0")}`;
+}
+
+/**
+ * Purchase Request: user memesan stok ke toko bawah tanpa penjualan.
+ * Di daftar toko bawah tampil atas nama user pembuatnya, dengan nomor PR sebagai nomor nota.
+ */
+export async function createPurchaseRequest(input: { items: { sku: string; quantity: number }[]; note?: string }, user: { id: string; name: string }) {
+  const merged = new Map<string, number>();
+  for (const item of input.items) {
+    const quantity = Math.round(Number(item.quantity) * 100) / 100;
+    if (!item.sku.trim() || !(quantity > 0)) continue;
+    merged.set(refKey(item.sku), Math.round(((merged.get(refKey(item.sku)) ?? 0) + quantity) * 100) / 100);
+  }
+  if (!merged.size) throw new TokoBawahError("Isi minimal satu barang dengan jumlah lebih dari 0.");
+  const products = await prisma.inventoryProduct.findMany({
+    where: { sku: { in: Array.from(merged.keys()), mode: "insensitive" }, isActive: true },
+    select: { sku: true, name: true, unit: true }
+  });
+  const bySku = new Map(products.map((p) => [refKey(p.sku), p]));
+  const missing = Array.from(merged.keys()).filter((sku) => !bySku.has(sku));
+  if (missing.length) throw new TokoBawahError(`Barang tidak ada di Master Barang: ${missing.join(", ")}.`);
+
+  let created: { id: string; number: string } | null = null;
+  for (let attempt = 0; attempt < 3 && !created; attempt++) {
+    try {
+      created = await prisma.tokoBawahPurchaseRequest.create({
+        data: {
+          number: await nextPurchaseRequestNumber(), createdById: user.id, createdByName: user.name, note: input.note?.trim() || null,
+          requests: {
+            create: Array.from(merged.entries()).map(([sku, quantity]) => {
+              const product = bySku.get(sku)!;
+              return { customerName: user.name, productRef: product.sku, productName: product.name, unit: product.unit, saleQty: quantity, requestedQty: quantity };
+            })
+          }
+        },
+        select: { id: true, number: true }
+      });
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    }
+  }
+  if (!created) throw new TokoBawahError("Nomor PR bentrok. Coba simpan lagi.", 409);
+  await prisma.tokoBawahRequest.updateMany({ where: { purchaseRequestId: created.id }, data: { transactionNumber: created.number } });
+  const ids = (await prisma.tokoBawahRequest.findMany({ where: { purchaseRequestId: created.id }, select: { id: true } })).map((row) => row.id);
+  await notifyTokoBawah(ids).catch((error) => console.error("[toko-bawah] WA PR gagal:", error));
+  return created;
+}
+
+/** PR terbaru beserta status tiap barang (untuk daftar PR di halaman Toko Bawah). */
+export async function listPurchaseRequests(take = 30) {
+  const rows = await prisma.tokoBawahPurchaseRequest.findMany({
+    orderBy: { createdAt: "desc" }, take,
+    include: { requests: { orderBy: { productRef: "asc" } } }
+  });
+  return rows.map((row) => ({
+    id: row.id, number: row.number, createdByName: row.createdByName, note: row.note, createdAt: row.createdAt.toISOString(),
+    items: row.requests.map((r) => ({
+      id: r.id, productRef: r.productRef, productName: r.productName, unit: r.unit, status: r.status,
+      requestedQty: num(r.requestedQty), suppliedQty: r.suppliedQty == null ? null : num(r.suppliedQty),
+      receivedAt: r.receivedAt?.toISOString() ?? null
+    }))
+  }));
+}
+export type PurchaseRequestRow = Awaited<ReturnType<typeof listPurchaseRequests>>[number];
+
+/**
+ * Owner menerima barang PR dari satu surat jalan: jumlah yang dikirim masuk ke stok toko utama.
+ * Aman diulang: stok masuk memakai idempotencyKey per surat jalan.
+ */
+export async function receivePurchaseRequestItems(shipmentId: string, user: { id: string; name: string }) {
+  const rows = await prisma.tokoBawahRequest.findMany({ where: { shipmentId, purchaseRequestId: { not: null }, receivedAt: null } });
+  if (!rows.length) throw new TokoBawahError("Barang PR di surat jalan ini sudah diterima.", 409);
+  const lines = rows.filter((row) => num(row.suppliedQty) > 0);
+  let reference: string | null = null;
+  if (lines.length) {
+    const location = await mainStoreLocation();
+    if (!location) throw new TokoBawahError("Lokasi toko utama belum ada. Atur lokasi default di Inventory > Lokasi.", 409);
+    const result = await createStockIn({
+      locationId: location.id,
+      idempotencyKey: `toko-bawah-terima:${shipmentId}`,
+      notes: `Terima PR toko bawah (${Array.from(new Set(lines.map((row) => row.transactionNumber))).join(", ")})`,
+      items: lines.map((row) => ({ sku: row.productRef, quantity: num(row.suppliedQty) }))
+    } as Parameters<typeof createStockIn>[0], { id: user.id, name: user.name });
+    reference = result.referenceNumber;
+  }
+  await prisma.tokoBawahRequest.updateMany({
+    where: { id: { in: rows.map((row) => row.id) } },
+    data: { receivedAt: new Date(), receivedName: user.name, stockInReference: reference }
+  });
+  return { received: lines.length, reference };
+}
