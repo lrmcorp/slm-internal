@@ -291,6 +291,13 @@ export async function confirmInvoice(id: string, user: { name: string }) {
 }
 
 /** Admin menandai penjualan yang harus diubah manual (karena kurang kirim) sudah diubah. */
+/** Owner membatalkan tanda oke surat jalan. Nota yang sudah ditandai diubah manual tetap begitu. */
+export async function unconfirmShipment(id: string) {
+  const row = await prisma.tokoBawahShipment.findUnique({ where: { id } });
+  if (!row) throw new TokoBawahError("Surat jalan tidak ditemukan.", 404);
+  return prisma.tokoBawahShipment.update({ where: { id }, data: { confirmedAt: null, confirmedName: null } });
+}
+
 export async function confirmShipment(id: string, user: { name: string }) {
   const row = await prisma.tokoBawahShipment.findUnique({ where: { id } });
   if (!row) throw new TokoBawahError("Surat jalan tidak ditemukan.", 404);
@@ -323,7 +330,7 @@ function mapRequest(r: Prisma.TokoBawahRequestGetPayload<object>) {
 function mapShipment(row: Prisma.TokoBawahShipmentGetPayload<{ include: { requests: true } }>) {
   return {
     id: row.id, photoUrl: row.photoUrl, submittedVia: row.submittedVia, submittedName: row.submittedName,
-    confirmedName: row.confirmedName, invoiceId: row.invoiceId, createdAt: row.createdAt.toISOString(),
+    confirmedName: row.confirmedName, confirmedAt: row.confirmedAt?.toISOString() ?? null, invoiceId: row.invoiceId, createdAt: row.createdAt.toISOString(),
     requests: row.requests.map(mapRequest)
   };
 }

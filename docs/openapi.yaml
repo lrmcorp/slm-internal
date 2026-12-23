@@ -1168,7 +1168,9 @@ paths:
       summary: Tandai invoice toko bawah sudah dicek manual.
   /api/toko-bawah/shipments/{id}:
     patch:
-      summary: Tandai nota penjualan yang kurang kirim sudah diubah manual.
+      summary: Oke-kan surat jalan (sudah dicek), sekaligus menandai nota yang kurang kirim sudah diubah manual.
+    delete:
+      summary: "Owner: batalkan tanda oke surat jalan."
   /api/toko-bawah/requests/{id}:
     delete:
       summary: Batalkan satu pesanan ke toko bawah.

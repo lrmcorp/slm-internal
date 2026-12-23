@@ -41,6 +41,26 @@ export function ConfirmButton({ url, label }: { url: string; label: string }) {
   );
 }
 
+/** Owner: oke-kan surat jalan setelah foto dan daftar barang dicocokkan; bisa dibatalkan. */
+export function ShipmentOkButton({ id, confirmed, manual }: { id: string; confirmed: boolean; manual: boolean }) {
+  const { busy, error, run } = useAction();
+  const url = `/api/toko-bawah/shipments/${id}`;
+  return (
+    <span className="inline-flex flex-col gap-1">
+      {confirmed ? (
+        <button type="button" disabled={busy} onClick={() => run(url, { method: "DELETE" })} className={`${button} border border-slate-300 bg-white text-slate-900 hover:bg-slate-50`}>
+          Batalkan oke
+        </button>
+      ) : (
+        <button type="button" disabled={busy} onClick={() => run(url, { method: "PATCH" })} className={`${button} bg-brand-700 px-5 text-white hover:bg-brand-800`}>
+          {manual ? "Oke, nota sudah diubah" : "Oke, surat jalan cocok"}
+        </button>
+      )}
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
 export function TokoBawahSettingsCard({ phone, link, autoReady }: { phone: string; link: string | null; autoReady: boolean }) {
   const { busy, error, run } = useAction();
   const [value, setValue] = useState(phone);

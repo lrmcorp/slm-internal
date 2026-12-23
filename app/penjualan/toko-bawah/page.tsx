@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { TokoBawahFillForm } from "@/components/tokoBawah/TokoBawahFillForm";
-import { ConfirmButton, TokoBawahSettingsCard } from "@/components/tokoBawah/TokoBawahActions";
+import { ConfirmButton, ShipmentOkButton, TokoBawahSettingsCard } from "@/components/tokoBawah/TokoBawahActions";
 import { getCurrentUser } from "@/lib/auth/session";
 import { canUseSuratJalan } from "@/lib/suratJalan/access";
 import { getWhatsappProviderStatus } from "@/lib/whatsapp/whatsappClient";
@@ -31,11 +31,11 @@ function Photo({ url, alt }: { url: string; alt: string }) {
   );
 }
 
-/** Barang dikelompokkan per nota; nomor urut dan kode barang dibuat menonjol supaya gampang dicocokkan dengan tulisan di foto. */
+/** Barang dikelompokkan per customer (beberapa nota customer yang sama digabung); nomor urut dan kode barang dibuat menonjol supaya gampang dicocokkan dengan tulisan di foto. */
 function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"]; canOpenSale: boolean }) {
   const groups = new Map<string, ShipmentRow["requests"]>();
   for (const r of requests) {
-    const key = `${r.salesRecordId}|${r.customerName}`;
+    const key = r.customerName.trim().toLowerCase();
     groups.set(key, [...(groups.get(key) ?? []), r]);
   }
   let no = 0;
@@ -43,12 +43,19 @@ function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"
     <div className="space-y-3">
       {Array.from(groups.values()).map((items) => {
         const first = items[0];
+        const notas = Array.from(new Map(items.map((r) => [r.salesRecordId, r.transactionNumber || "Draft"])).entries());
+        const manyNotas = notas.length > 1;
         return (
-          <section key={`${first.salesRecordId}|${first.customerName}`} className="overflow-hidden rounded-lg border border-slate-200">
+          <section key={first.customerName} className="overflow-hidden rounded-lg border border-slate-200">
             <h4 className="flex flex-wrap items-baseline gap-x-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-sm">
               <span className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{first.customerName}</span>
               <span className="text-xs text-slate-700">
-                {canOpenSale ? <Link href={`/penjualan/${first.salesRecordId}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{first.transactionNumber || "Draft"}</Link> : <span>{first.transactionNumber || "Draft"}</span>}
+                {notas.map(([id, number], index) => (
+                  <span key={id}>
+                    {index > 0 && ", "}
+                    {canOpenSale ? <Link href={`/penjualan/${id}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{number}</Link> : number}
+                  </span>
+                ))}
                 {" · "}{items.length} barang
               </span>
             </h4>
@@ -61,7 +68,7 @@ function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"
                     <span className="pt-0.5 text-right text-xs tabular-nums text-slate-600">{no}.</span>
                     <div className="min-w-0">
                       <p className="font-mono font-semibold text-slate-900 [overflow-wrap:anywhere]">{r.productRef}</p>
-                      <p className="text-xs text-slate-700 [overflow-wrap:anywhere]">{r.productName}</p>
+                      <p className="text-xs text-slate-700 [overflow-wrap:anywhere]">{r.productName}{manyNotas ? ` · ${r.transactionNumber || "Draft"}` : ""}</p>
                       {r.invoiceAdjust === "disesuaikan" && <p className="text-xs text-slate-700">Jumlah di nota sudah dikurangi</p>}
                       {r.invoiceAdjust === "manual_selesai" && <p className="text-xs text-slate-700">Nota sudah diubah manual</p>}
                       {r.invoiceAdjust === "manual" && <p className="text-xs font-semibold text-amber-900">Ubah nota manual: {r.invoiceAdjustNote}</p>}
@@ -106,18 +113,29 @@ function totalsLine(requests: ShipmentRow["requests"]) {
 
 const who = (via: string, name: string) => (via === "link" ? (name && name !== "Toko bawah" ? `Toko bawah (${name})` : "Toko bawah") : name);
 
-function SuratJalan({ row, canOpenSale }: { row: ShipmentRow; canOpenSale: boolean }) {
+function SuratJalan({ row, canOpenSale, canOk }: { row: ShipmentRow; canOpenSale: boolean; canOk: boolean }) {
   const customers = Array.from(new Set(row.requests.map((r) => r.customerName)));
   const manual = row.requests.some((r) => r.invoiceAdjust === "manual");
+  const ok = Boolean(row.confirmedAt);
   return (
-    <li className="px-4 py-4">
-      <div className="mb-3">
-        <p className="font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">{customers.join(", ")}</p>
-        <p className="mt-0.5 text-xs text-slate-700">Surat jalan {time(row.createdAt)} · {who(row.submittedVia, row.submittedName)} · {totalsLine(row.requests)}</p>
+    <li className={`border-l-4 px-4 py-4 ${ok ? "border-l-emerald-600" : "border-l-transparent"}`}>
+      <div className="mb-3 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="min-w-0">
+          {ok ? (
+            <span className="inline-block rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900 ring-1 ring-inset ring-emerald-300">Oke · {row.confirmedName}, {time(row.confirmedAt!)}</span>
+          ) : (
+            <span className="inline-block rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-800 ring-1 ring-inset ring-slate-300">Belum dicek</span>
+          )}
+          <p className="mt-1 font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">{customers.join(", ")}</p>
+          <p className="mt-0.5 text-xs text-slate-700">Surat jalan {time(row.createdAt)} · {who(row.submittedVia, row.submittedName)} · {totalsLine(row.requests)}</p>
+        </div>
+        {canOk && <div className="hidden lg:block"><ShipmentOkButton id={row.id} confirmed={ok} manual={manual} /></div>}
       </div>
       <PhotoBeside url={row.photoUrl} alt={`Foto surat jalan ${customers.join(", ")}`}>
         <ItemLines requests={row.requests} canOpenSale={canOpenSale} />
-        {manual && <div className="mt-2"><ConfirmButton url={`/api/toko-bawah/shipments/${row.id}`} label="Nota sudah diubah" /></div>}
+        {manual && !canOk && <div className="mt-2"><ConfirmButton url={`/api/toko-bawah/shipments/${row.id}`} label="Nota sudah diubah" /></div>}
+        {/* Di HP tombol ada di bawah daftar: dicek dulu dari foto ke barang terakhir, baru oke. */}
+        {canOk && <div className="mt-3 lg:hidden"><ShipmentOkButton id={row.id} confirmed={ok} manual={manual} /></div>}
       </PhotoBeside>
     </li>
   );
@@ -204,11 +222,14 @@ export default async function TokoBawahPage({ searchParams }: { searchParams?: P
       </section>
 
       <section aria-labelledby="surat-jalan-belum" className="mb-8">
-        <h3 id="surat-jalan-belum" className="mb-1 text-lg font-semibold text-slate-900">2. Surat jalan belum diinvoice <span className="text-slate-700">({shipments.length})</span></h3>
+        <h3 id="surat-jalan-belum" className="mb-1 text-lg font-semibold text-slate-900">
+          2. Surat jalan belum diinvoice <span className="text-slate-700">({shipments.length})</span>
+          {shipments.some((row) => !row.confirmedAt) && <span className="ml-2 text-sm font-normal text-slate-800">{shipments.filter((row) => !row.confirmedAt).length} belum dicek</span>}
+        </h3>
         <p className="mb-2 text-sm text-slate-800">Toko bawah memilih surat jalan ini saat membuat invoice lewat link.</p>
         {shipments.length ? (
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            {shipments.map((row) => <SuratJalan key={row.id} row={row} canOpenSale={isOwner} />)}
+            {[...shipments].sort((a, b) => Number(Boolean(a.confirmedAt)) - Number(Boolean(b.confirmedAt))).map((row) => <SuratJalan key={row.id} row={row} canOpenSale={isOwner} canOk={isOwner} />)}
           </ul>
         ) : (
           <p className="rounded-xl border border-slate-200 bg-white px-4 py-6 text-center text-sm text-slate-800">Semua surat jalan sudah diinvoice.</p>
