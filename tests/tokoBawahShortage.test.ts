@@ -23,6 +23,13 @@ describe("kekurangan stok untuk toko bawah", () => {
     expect(computeShortages(lines, onHand, true).map((s) => [s.productRef, s.shortage])).toEqual([["APL", 1], ["NAGA", 2]]);
   });
 
+  it("invoice MJ: barang yang tidak ikut terpotong stoknya tetap diminta penuh", () => {
+    // Hanya APL yang benar-benar terpotong (stok awal 0 → -1). NAGA dan JRK tidak ada di master, tidak terpotong.
+    const onHand = new Map([["APL", -1]]);
+    const deducted = new Map([["APL", 1]]);
+    expect(computeShortages(lines, onHand, deducted).map((s) => [s.productRef, s.shortage])).toEqual([["APL", 1], ["NAGA", 3], ["JRK", 2]]);
+  });
+
   it("barang yang sama di dua baris dijumlahkan; barang baru tanpa stok diminta penuh", () => {
     const result = computeShortages([...lines, { productRef: "naga", name: "Buah naga", unit: "pcs", quantity: 2 }, { productRef: "BARU", name: "Barang baru", unit: null, quantity: 4 }], new Map([["NAGA", 1]]), false);
     expect(result.find((s) => s.productRef === "NAGA")).toMatchObject({ saleQty: 5, shortage: 4 });

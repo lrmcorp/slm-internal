@@ -8,8 +8,10 @@ export const refKey = (value: string) => value.trim().toUpperCase();
  * Kekurangan stok per barang pada satu penjualan.
  * `onHand` = stok semua lokasi aktif saat ini. Bila stok penjualan ini sudah dipotong (`released`),
  * jumlahnya dikembalikan dulu supaya yang dihitung adalah stok sebelum penjualan ini.
+ * `released` berupa Map = jumlah yang benar-benar dipotong per barang (dari mutasi stok); barang yang
+ * tidak ikut terpotong (mis. belum ada di Master Barang MKR) tidak dikembalikan.
  */
-export function computeShortages(lines: ShortageLine[], onHand: Map<string, number>, released: boolean): Shortage[] {
+export function computeShortages(lines: ShortageLine[], onHand: Map<string, number>, released: boolean | Map<string, number>): Shortage[] {
   const byRef = new Map<string, { productRef: string; name: string; unit: string | null; saleQty: number }>();
   for (const line of lines) {
     if (!line.productRef || !(line.quantity > 0)) continue;
@@ -20,7 +22,8 @@ export function computeShortages(lines: ShortageLine[], onHand: Map<string, numb
   }
   return Array.from(byRef.entries())
     .map(([key, entry]) => {
-      const available = Math.max(0, (onHand.get(key) ?? 0) + (released ? entry.saleQty : 0));
+      const deducted = released instanceof Map ? (released.get(key) ?? 0) : released ? entry.saleQty : 0;
+      const available = Math.max(0, (onHand.get(key) ?? 0) + deducted);
       return { ...entry, shortage: round(Math.max(0, entry.saleQty - available)) };
     })
     .filter((entry) => entry.shortage > 0);

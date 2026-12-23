@@ -123,7 +123,7 @@ jobs:
           docker logs slm-app --since 72h 2>&1 | grep -E "pre-orders" | tail -5 || true
           echo "== Toko bawah: nota MJ yang dicek (tanpa nama customer)"
           docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -60 || true
-          SELECT 'nota', s."transactionNumber", s."externalReference", s.source, s."approvalStatus", s."isPreOrder", s."stockReleaseStatus", (s."stockReleaseReference" IS NOT NULL), to_char(s."createdAt", 'MM-DD HH24:MI'), to_char(s."updatedAt", 'MM-DD HH24:MI')
+          SELECT 'nota', s."transactionNumber", s."externalReference", s.source, s."approvalStatus", s."isPreOrder", s."stockReleaseStatus", (s."stockReleaseReference" IS NOT NULL), to_char(s."createdAt", 'MM-DD HH24:MI')
             FROM "SalesRecord" s WHERE s."transactionNumber" IN ('MJ-20261222-0015','MJ-20261216-0009') OR s."externalReference" ILIKE ANY (ARRAY['%20261222-0015%','%20261216-0009%']);
           SELECT 'barang', s."transactionNumber", i."productRef", i.quantity,
             (SELECT coalesce(sum(b.quantity),0) FROM "InventoryProduct" p JOIN "InventoryBalance" b ON b."productId"=p.id JOIN "InventoryLocation" l ON l.id=b."locationId" AND l."isActive" WHERE upper(p.sku)=upper(i."productRef")) AS stok_sekarang,

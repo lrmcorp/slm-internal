@@ -54,9 +54,7 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     let shortages: Shortage[] = [];
     if (!inactive) {
       const { onHand, names } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
-      const released = sale.approvalStatus === "approved" && (
-        sale.stockReleaseStatus === "released" || sale.stockReleaseStatus === "already_released" || await mjStockAlreadyReleased(sale)
-      );
+      const released = sale.approvalStatus === "approved" ? await deductedForSale(sale) : false;
       shortages = computeShortages(sale.items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);
@@ -100,10 +98,25 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
   }
 }
 
-/** Invoice MJ (record_only) memotong stok MKR lewat referensinya sendiri sebelum invoice dikirim. */
-async function mjStockAlreadyReleased(sale: { source: string | null; stockReleaseReference: string | null; stockReleaseStatus: string | null }) {
-  if (sale.source !== "MJ" || !sale.stockReleaseReference || sale.stockReleaseStatus === "reversed") return false;
-  return (await prisma.inventoryMovement.count({ where: { referenceType: "SALE", referenceNumber: sale.stockReleaseReference } })) > 0;
+/**
+ * Stok yang sudah dipotong penjualan ini, per barang, dari mutasi stok referensinya. Barang yang tidak ikut
+ * terpotong (mis. invoice MJ berisi barang yang belum ada di Master Barang MKR) tidak dihitung terpotong.
+ * Tanpa referensi lokal (mis. rilis lewat ERP) dipakai status rilisnya.
+ */
+async function deductedForSale(sale: { stockReleaseReference: string | null; stockReleaseStatus: string | null }): Promise<boolean | Map<string, number>> {
+  if (sale.stockReleaseStatus === "reversed") return false;
+  if (sale.stockReleaseReference) {
+    const movements = await prisma.inventoryMovement.findMany({
+      where: { referenceType: "SALE", referenceNumber: sale.stockReleaseReference },
+      select: { quantity: true, product: { select: { sku: true } } }
+    });
+    if (movements.length) {
+      const map = new Map<string, number>();
+      for (const m of movements) map.set(refKey(m.product.sku), (map.get(refKey(m.product.sku)) ?? 0) - num(m.quantity));
+      return map;
+    }
+  }
+  return sale.stockReleaseStatus === "released" || sale.stockReleaseStatus === "already_released";
 }
 
 export function tokoBawahMessage(rows: { customerName: string; transactionNumber: string | null; productRef: string; productName: string; unit: string | null; requestedQty: number }[], link: string) {
