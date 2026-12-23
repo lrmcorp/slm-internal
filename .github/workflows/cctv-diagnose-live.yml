@@ -121,19 +121,15 @@ jobs:
           systemctl list-timers --all 2>/dev/null | grep -i -E "mj|retry" | head -5 || true
           crontab -l 2>/dev/null | grep -i -E "mj|retry" | sed -E 's#(Bearer|token=)[^ ]+#\1***#g' | head -5 || true
           docker logs slm-app --since 72h 2>&1 | grep -E "pre-orders" | tail -5 || true
-          echo "== Toko bawah: nota MJ yang dicek (tanpa nama customer)"
+          echo "== Toko bawah: status permintaan (tanpa nama customer)"
           docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -60 || true
-          SELECT 'nota', s."transactionNumber", s."externalReference", s.source, s."approvalStatus", s."isPreOrder", s."stockReleaseStatus", (s."stockReleaseReference" IS NOT NULL), to_char(s."createdAt", 'MM-DD HH24:MI')
-            FROM "SalesRecord" s WHERE s."transactionNumber" IN ('MJ-20261222-0015','MJ-20261216-0009') OR s."externalReference" ILIKE ANY (ARRAY['%20261222-0015%','%20261216-0009%']);
-          SELECT 'barang', s."transactionNumber", i."productRef", i.quantity,
-            (SELECT coalesce(sum(b.quantity),0) FROM "InventoryProduct" p JOIN "InventoryBalance" b ON b."productId"=p.id JOIN "InventoryLocation" l ON l.id=b."locationId" AND l."isActive" WHERE upper(p.sku)=upper(i."productRef")) AS stok_sekarang,
-            (SELECT string_agg(r.status || ':' || r."requestedQty" || '/' || coalesce(r."suppliedQty"::text,'-'), ',') FROM "TokoBawahRequest" r WHERE r."salesRecordId"=s.id AND upper(r."productRef")=upper(i."productRef")) AS permintaan
-            FROM "SalesRecord" s JOIN "SalesRecordItem" i ON i."salesRecordId"=s.id
-            WHERE s."transactionNumber" IN ('MJ-20261222-0015','MJ-20261216-0009') ORDER BY s."transactionNumber", i."sortOrder";
-          SELECT 'mutasi', i."productRef", m.type, m.quantity, to_char(m."createdAt", 'MM-DD HH24:MI'), m."referenceType"
-            FROM "SalesRecord" s JOIN "SalesRecordItem" i ON i."salesRecordId"=s.id JOIN "InventoryProduct" p ON upper(p.sku)=upper(i."productRef") JOIN "InventoryMovement" m ON m."productId"=p.id
-            WHERE s."transactionNumber"='MJ-20261222-0015' AND m."createdAt" > now() - interval '10 days' ORDER BY m."createdAt" DESC LIMIT 40;
+          SELECT 'status', status, count(*), to_char(max("updatedAt") AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI') FROM "TokoBawahRequest" GROUP BY status ORDER BY 1,2;
+          SELECT 'menunggu', r."transactionNumber", r."productRef", r."requestedQty", (r."purchaseRequestId" IS NOT NULL), s.source, s."approvalStatus", to_char(r."createdAt" AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI'), to_char(r."updatedAt" AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI')
+            FROM "TokoBawahRequest" r LEFT JOIN "SalesRecord" s ON s.id = r."salesRecordId" WHERE r.status = 'menunggu' ORDER BY r."createdAt";
+          SELECT 'berubah24j', r.status, r."transactionNumber", r."productRef", to_char(r."updatedAt" AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI') FROM "TokoBawahRequest" r WHERE r."updatedAt" > now() - interval '24 hours' AND r.status <> 'menunggu' ORDER BY r."updatedAt" DESC LIMIT 30;
+          SELECT 'pr', count(*) FROM "TokoBawahPurchaseRequest";
           SQL
+          docker logs slm-app --since 6h 2>&1 | grep -E "toko-bawah|GET /toko-bawah|/penjualan/toko-bawah" | grep -v -E "token=|/toko-bawah/[A-Za-z0-9_-]{10,}" | tail -10 || true
           echo "== SLM app: versi berjalan dan halaman PO"
           docker ps --format '{{.Names}} | {{.Image}} | {{.RunningFor}}' 2>/dev/null | grep -E "^slm-app|^slmj-app" || true
           for c in slm-app slmj-app; do echo "$c: $(docker exec $c sh -c 'ls -d .next/server/app/penjualan/po 2>/dev/null && echo ADA || echo TIDAK-ADA' 2>/dev/null | tail -1)"; done
