@@ -31,31 +31,77 @@ function Photo({ url, alt }: { url: string; alt: string }) {
   );
 }
 
+/** Barang dikelompokkan per nota; nomor urut dan kode barang dibuat menonjol supaya gampang dicocokkan dengan tulisan di foto. */
 function ItemLines({ requests, canOpenSale }: { requests: ShipmentRow["requests"]; canOpenSale: boolean }) {
+  const groups = new Map<string, ShipmentRow["requests"]>();
+  for (const r of requests) {
+    const key = `${r.salesRecordId}|${r.customerName}`;
+    groups.set(key, [...(groups.get(key) ?? []), r]);
+  }
+  let no = 0;
   return (
-    <ul className="divide-y divide-slate-100 rounded-lg bg-slate-50 text-sm">
-      {requests.map((r) => {
-        const short = r.suppliedQty < r.requestedQty;
+    <div className="space-y-3">
+      {Array.from(groups.values()).map((items) => {
+        const first = items[0];
         return (
-          <li key={r.id} className="flex items-start justify-between gap-3 px-3 py-2">
-            <div className="min-w-0">
-              <p className="text-slate-900 [overflow-wrap:anywhere]">{r.customerName} · {r.productName}</p>
-              <p className="text-xs text-slate-700">
-                {canOpenSale ? <Link href={`/penjualan/${r.salesRecordId}`} className="underline underline-offset-2 hover:text-slate-950">{r.transactionNumber || "Draft"}</Link> : <span>{r.transactionNumber || "Draft"}</span>}
-                {" · "}<span className="font-mono">{r.productRef}</span>
-                {r.invoiceAdjust === "disesuaikan" && " · jumlah di nota sudah dikurangi"}
-                {r.invoiceAdjust === "manual_selesai" && " · nota sudah diubah manual"}
-              </p>
-              {r.invoiceAdjust === "manual" && <p className="text-xs font-semibold text-amber-900">Ubah nota manual: {r.invoiceAdjustNote}</p>}
-            </div>
-            <span className={`shrink-0 text-right tabular-nums ${short ? "font-semibold text-red-800" : "text-slate-800"}`}>
-              {qty(r.suppliedQty)}/{qty(r.requestedQty)}{r.unit ? <span className="block text-xs font-normal text-slate-700">{r.unit}</span> : null}
-            </span>
-          </li>
+          <section key={`${first.salesRecordId}|${first.customerName}`} className="overflow-hidden rounded-lg border border-slate-200">
+            <h4 className="flex flex-wrap items-baseline gap-x-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-sm">
+              <span className="font-semibold text-slate-900 [overflow-wrap:anywhere]">{first.customerName}</span>
+              <span className="text-xs text-slate-700">
+                {canOpenSale ? <Link href={`/penjualan/${first.salesRecordId}`} className={`underline underline-offset-2 hover:text-slate-950 ${focus}`}>{first.transactionNumber || "Draft"}</Link> : <span>{first.transactionNumber || "Draft"}</span>}
+                {" · "}{items.length} barang
+              </span>
+            </h4>
+            <ol className="divide-y divide-slate-100 text-sm">
+              {items.map((r) => {
+                no += 1;
+                const short = r.suppliedQty < r.requestedQty;
+                return (
+                  <li key={r.id} className="grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-start gap-x-2 px-3 py-2">
+                    <span className="pt-0.5 text-right text-xs tabular-nums text-slate-600">{no}.</span>
+                    <div className="min-w-0">
+                      <p className="font-mono font-semibold text-slate-900 [overflow-wrap:anywhere]">{r.productRef}</p>
+                      <p className="text-xs text-slate-700 [overflow-wrap:anywhere]">{r.productName}</p>
+                      {r.invoiceAdjust === "disesuaikan" && <p className="text-xs text-slate-700">Jumlah di nota sudah dikurangi</p>}
+                      {r.invoiceAdjust === "manual_selesai" && <p className="text-xs text-slate-700">Nota sudah diubah manual</p>}
+                      {r.invoiceAdjust === "manual" && <p className="text-xs font-semibold text-amber-900">Ubah nota manual: {r.invoiceAdjustNote}</p>}
+                    </div>
+                    <p className="text-right tabular-nums">
+                      <span className={`text-base font-bold ${short ? "text-red-800" : "text-slate-900"}`}>{qty(r.suppliedQty)}</span>
+                      {r.unit ? <span className="ml-1 text-xs text-slate-700">{r.unit}</span> : null}
+                      {short && <span className="block text-xs font-semibold text-red-800">pesan {qty(r.requestedQty)}</span>}
+                    </p>
+                  </li>
+                );
+              })}
+            </ol>
+          </section>
         );
       })}
-    </ul>
+    </div>
   );
+}
+
+/** Foto besar di samping daftar (desktop) atau di atasnya (HP), supaya bisa dibaca baris per baris tanpa membuka tab lain. */
+function PhotoBeside({ url, alt, children }: { url: string; alt: string; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,6fr)] lg:items-start">
+      <figure className="lg:sticky lg:top-4">
+        <a href={url} target="_blank" rel="noreferrer" className={`block overflow-hidden rounded-lg border border-slate-200 bg-slate-100 ${focus}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={url} alt={alt} loading="lazy" className="mx-auto max-h-[70vh] w-full object-contain" />
+        </a>
+        <figcaption className="mt-1 text-xs text-slate-700">Ketuk foto untuk memperbesar.</figcaption>
+      </figure>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function totalsLine(requests: ShipmentRow["requests"]) {
+  const byUnit = new Map<string, number>();
+  for (const r of requests) byUnit.set(r.unit || "", (byUnit.get(r.unit || "") ?? 0) + r.suppliedQty);
+  return `${requests.length} barang · ${Array.from(byUnit.entries()).map(([unit, total]) => `${qty(total)}${unit ? ` ${unit}` : ""}`).join(" + ")}`;
 }
 
 const who = (via: string, name: string) => (via === "link" ? (name && name !== "Toko bawah" ? `Toko bawah (${name})` : "Toko bawah") : name);
@@ -64,16 +110,15 @@ function SuratJalan({ row, canOpenSale }: { row: ShipmentRow; canOpenSale: boole
   const customers = Array.from(new Set(row.requests.map((r) => r.customerName)));
   const manual = row.requests.some((r) => r.invoiceAdjust === "manual");
   return (
-    <li className="px-4 py-3">
-      <div className="flex gap-3">
-        <Photo url={row.photoUrl} alt="Foto surat jalan" />
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">{customers.join(", ")}</p>
-          <p className="mt-0.5 text-xs text-slate-700">{who(row.submittedVia, row.submittedName)}, {time(row.createdAt)}</p>
-        </div>
+    <li className="px-4 py-4">
+      <div className="mb-3">
+        <p className="font-semibold leading-snug text-slate-900 [overflow-wrap:anywhere]">{customers.join(", ")}</p>
+        <p className="mt-0.5 text-xs text-slate-700">Surat jalan {time(row.createdAt)} · {who(row.submittedVia, row.submittedName)} · {totalsLine(row.requests)}</p>
       </div>
-      <div className="mt-2"><ItemLines requests={row.requests} canOpenSale={canOpenSale} /></div>
-      {manual && <div className="mt-2"><ConfirmButton url={`/api/toko-bawah/shipments/${row.id}`} label="Nota sudah diubah" /></div>}
+      <PhotoBeside url={row.photoUrl} alt={`Foto surat jalan ${customers.join(", ")}`}>
+        <ItemLines requests={row.requests} canOpenSale={canOpenSale} />
+        {manual && <div className="mt-2"><ConfirmButton url={`/api/toko-bawah/shipments/${row.id}`} label="Nota sudah diubah" /></div>}
+      </PhotoBeside>
     </li>
   );
 }
@@ -98,17 +143,13 @@ function Invoice({ row, canOpenSale }: { row: InvoiceRow; canOpenSale: boolean }
       {row.aiStatus !== "cocok" && row.aiNote && <p className="mt-2 text-sm text-slate-900">{row.aiNote}</p>}
       <details className="mt-2 rounded-lg border border-slate-200">
         <summary className={`flex min-h-11 cursor-pointer items-center px-3 text-sm font-semibold text-slate-900 ${focus}`}>Lihat surat jalan</summary>
-        <ul className="space-y-3 border-t border-slate-100 p-3">
+        <ul className="space-y-5 border-t border-slate-100 p-3">
           {row.shipments.map((sj) => (
-            <li key={sj.id} className="flex gap-3">
-              <div className="hidden sm:block"><Photo url={sj.photoUrl} alt="Foto surat jalan" /></div>
-              <div className="min-w-0 flex-1">
-                <p className="mb-1 text-xs text-slate-700">
-                  Surat jalan {time(sj.createdAt)}
-                  <span className="sm:hidden"> · <a href={sj.photoUrl} target="_blank" rel="noreferrer" className={`font-semibold underline underline-offset-2 ${focus}`}>foto</a></span>
-                </p>
+            <li key={sj.id}>
+              <p className="mb-2 text-xs text-slate-700">Surat jalan {time(sj.createdAt)} · {totalsLine(sj.requests)}</p>
+              <PhotoBeside url={sj.photoUrl} alt="Foto surat jalan">
                 <ItemLines requests={sj.requests} canOpenSale={canOpenSale} />
-              </div>
+              </PhotoBeside>
             </li>
           ))}
         </ul>
