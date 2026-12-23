@@ -1717,7 +1717,7 @@ model TokoBawahRequest {
   requestedQty      Decimal            @db.Decimal(18, 2)
   /// Jumlah yang benar-benar dikirim toko bawah (0 = kosong).
   suppliedQty       Decimal?           @db.Decimal(18, 2)
-  /// menunggu | dikirim | batal
+  /// menunggu | dikirim | batal | diabaikan (owner: bukan pesanan toko bawah)
   status            String             @default("menunggu")
   /// Hasil penyesuaian invoice setelah toko bawah mengisi jumlah: tidak_perlu | disesuaikan | manual
   invoiceAdjust     String?

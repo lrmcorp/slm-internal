@@ -65,7 +65,8 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     const byRef = new Map(shortages.map((s) => [refKey(s.productRef), s]));
     const changed: string[] = [];
     for (const row of existing) {
-      if (row.status === "dikirim") continue;
+      // "diabaikan" = owner menandai bukan pesanan toko bawah; tidak dihidupkan lagi walau nota diubah.
+      if (row.status === "dikirim" || row.status === "diabaikan") continue;
       const next = byRef.get(refKey(row.productRef));
       if (!next) {
         if (row.status === "menunggu") await prisma.tokoBawahRequest.update({ where: { id: row.id }, data: { status: "batal" } });
@@ -297,6 +298,13 @@ export async function confirmShipment(id: string, user: { name: string }) {
   return prisma.tokoBawahShipment.update({ where: { id }, data: { confirmedAt: new Date(), confirmedName: user.name } });
 }
 
+/** Owner: tandai pesanan bukan untuk toko bawah. Hilang dari daftar; stok dan nota tidak diubah. */
+export async function dismissRequests(ids: string[]) {
+  const updated = await prisma.tokoBawahRequest.updateMany({ where: { id: { in: ids }, status: "menunggu" }, data: { status: "diabaikan" } });
+  if (!updated.count) throw new TokoBawahError("Pesanan sudah dikirim atau sudah dihapus dari daftar.", 409);
+  return updated.count;
+}
+
 export async function cancelRequest(id: string) {
   const updated = await prisma.tokoBawahRequest.updateMany({ where: { id, status: "menunggu" }, data: { status: "batal" } });
   if (!updated.count) throw new TokoBawahError("Pesanan sudah diisi atau dibatalkan.", 409);
@@ -358,7 +366,7 @@ export async function countTokoBawahAttention() {
 /** Status toko bawah untuk satu penjualan (dipakai di detail nota). */
 export async function tokoBawahStatusForSale(saleId: string) {
   const rows = await prisma.tokoBawahRequest.findMany({
-    where: { salesRecordId: saleId, status: { not: "batal" } },
+    where: { salesRecordId: saleId, status: { notIn: ["batal", "diabaikan"] } },
     include: { shipment: { select: { invoice: { select: { aiStatus: true } } } } }
   });
   return rows.map((row) => ({

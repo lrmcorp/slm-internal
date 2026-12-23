@@ -23,7 +23,7 @@ const box = "h-5 w-5 shrink-0 rounded border-slate-400 accent-brand-700";
  * Surat jalan: centang barang yang dikirim (boleh beberapa customer), kurangi jumlah kalau perlu,
  * lalu satu tombol untuk foto surat jalan dan kirim. Barang yang tidak dicentang tetap menunggu.
  */
-export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCancel = false }: { requests: FillRequest[]; endpoint: string; askName?: boolean; allowCancel?: boolean }) {
+export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCancel = false, allowDismiss = false }: { requests: FillRequest[]; endpoint: string; askName?: boolean; allowCancel?: boolean; allowDismiss?: boolean }) {
   const router = useRouter();
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [values, setValues] = useState<Record<string, number>>({});
@@ -59,6 +59,19 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
     const response = await fetch(`/api/toko-bawah/requests/${row.id}`, { method: "DELETE" });
     const json = await response.json().catch(() => ({}));
     if (!response.ok || !json.success) setMessage({ tone: "error", text: json.message || "Gagal membatalkan." });
+    router.refresh();
+  }
+
+  async function dismiss(items: FillRequest[], label: string) {
+    if (!window.confirm(`${label} bukan pesanan toko bawah? Barangnya hilang dari daftar ini. Stok dan nota penjualan tidak berubah.`)) return;
+    const response = await fetch("/api/toko-bawah/requests/dismiss", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: items.map((row) => row.id) })
+    });
+    const json = await response.json().catch(() => ({}));
+    setMessage(!response.ok || !json.success
+      ? { tone: "error", text: json.message || "Gagal menghapus dari daftar." }
+      : { tone: "ok", text: `${label} dihapus dari daftar toko bawah.` });
+    setMany(items, false);
     router.refresh();
   }
 
@@ -121,10 +134,19 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
                   ref={(el) => { if (el) el.indeterminate = count > 0 && count < group.items.length; }}
                   onChange={(event) => setMany(group.items, event.target.checked)}
                 />
-                <span className="min-w-0 font-semibold text-slate-900 [overflow-wrap:anywhere]">
+                <span className="min-w-0 flex-1 font-semibold text-slate-900 [overflow-wrap:anywhere]">
                   {group.customerName}
                   {group.transactionNumber && <span className="ml-2 font-mono text-xs font-normal text-slate-700">{group.transactionNumber}</span>}
                 </span>
+                {allowDismiss && group.items.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={(event) => { event.preventDefault(); void dismiss(group.items, `Semua barang ${group.customerName}`); }}
+                    className={`min-h-11 shrink-0 px-2 text-xs font-semibold text-slate-800 underline underline-offset-2 ${focusRing}`}
+                  >
+                    Tidak perlu semua
+                  </button>
+                )}
               </label>
               <ul className="divide-y divide-slate-100">
                 {group.items.map((row) => {
@@ -149,6 +171,8 @@ export function TokoBawahFillForm({ requests, endpoint, askName = false, allowCa
                           <output aria-live="polite" className={`min-w-10 text-center text-lg font-bold tabular-nums ${value === 0 ? "text-red-700" : short ? "text-amber-800" : "text-slate-900"}`}>{qty(value)}</output>
                           <button type="button" className={step} disabled={!short} onClick={() => change(row, 1)} aria-label={`Tambah ${row.productName}`}>+</button>
                         </div>
+                      ) : allowDismiss ? (
+                        <button type="button" onClick={() => void dismiss([row], `${row.productName} untuk ${row.customerName}`)} className={`min-h-11 shrink-0 px-2 text-xs font-semibold text-slate-800 underline underline-offset-2 ${focusRing}`}>Tidak perlu</button>
                       ) : allowCancel ? (
                         <button type="button" onClick={() => void cancel(row)} className={`min-h-11 shrink-0 px-2 text-xs font-semibold text-slate-800 underline underline-offset-2 ${focusRing}`}>Batalkan</button>
                       ) : null}

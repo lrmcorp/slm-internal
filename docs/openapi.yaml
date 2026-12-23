@@ -1172,6 +1172,9 @@ paths:
   /api/toko-bawah/requests/{id}:
     delete:
       summary: Batalkan satu pesanan ke toko bawah.
+  /api/toko-bawah/requests/dismiss:
+    post:
+      summary: "Owner: hapus pesanan dari daftar toko bawah (bukan permintaan stok toko bawah). Body {ids}. Stok dan nota tidak diubah; pesanan tidak muncul lagi walau nota diubah."
   /api/toko-bawah/settings:
     put:
       summary: Nomor WhatsApp toko bawah dan ganti link (Owner). Body {phone?, resetLink?}.

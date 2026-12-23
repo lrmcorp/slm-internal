@@ -159,7 +159,7 @@ export default async function TokoBawahPage({ searchParams }: { searchParams?: P
             </a>
           )}
         </div>
-        <TokoBawahFillForm requests={requests} endpoint="/api/toko-bawah" allowCancel />
+        <TokoBawahFillForm requests={requests} endpoint="/api/toko-bawah" allowCancel={!isOwner} allowDismiss={isOwner} />
       </section>
 
       <section aria-labelledby="surat-jalan-belum" className="mb-8">
