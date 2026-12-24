@@ -6,7 +6,7 @@ import { parseShipmentForm } from "@/lib/tokoBawah/submitForm";
 
 export const maxDuration = 60;
 
-/** Pesanan stok kosong yang belum diisi toko bawah. */
+/** Pesanan ke toko bawah yang belum dibuat surat jalannya. */
 export async function GET() {
   const user = await getCurrentUser();
   if (!canUseSuratJalan(user)) return NextResponse.json({ success: false, message: "Tidak punya akses Toko Bawah." }, { status: 403 });

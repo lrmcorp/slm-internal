@@ -1152,7 +1152,7 @@ paths:
           description: Token MJ tidak valid.
   /api/toko-bawah:
     get:
-      summary: Pesanan stok kosong yang menunggu toko bawah (Admin).
+      summary: Pesanan ke toko bawah (barang tanpa harga modal) yang menunggu surat jalan (Admin).
     post:
       summary: Admin membuat surat jalan atas nama toko bawah. Multipart; lines (JSON [{requestId, supplied}]) dan photo (foto surat jalan).
   /api/toko-bawah/link/{token}:

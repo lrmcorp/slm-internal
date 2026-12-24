@@ -244,7 +244,7 @@ export default async function TokoBawahPage({ searchParams }: { searchParams?: P
     <AppShell>
       <header className="mb-4">
         <h2 className="text-xl font-bold text-slate-900">Toko Bawah</h2>
-        <p className="mt-1 text-sm text-slate-800">Stok kosong otomatis dipesan ke toko bawah. Toko bawah membuat surat jalan, lalu besoknya invoice dari beberapa surat jalan.</p>
+        <p className="mt-1 text-sm text-slate-800">Barang yang tidak punya harga modal di Master Barang otomatis dipesan ke toko bawah. Toko bawah membuat surat jalan, lalu besoknya invoice dari beberapa surat jalan.</p>
         {user.role === "OWNER" && (
           <nav aria-label="Bagian toko bawah" className="mt-3 grid max-w-sm grid-cols-2 gap-1 rounded-xl bg-slate-200/70 p-1">
             <span aria-current="page" className="flex min-h-11 items-center justify-center rounded-lg bg-white text-sm font-semibold text-slate-900 shadow-sm">Proses</span>

@@ -7,7 +7,7 @@ export const maxDuration = 60;
 
 const denied = () => NextResponse.json({ success: false, message: "Link toko bawah tidak berlaku. Minta link baru ke toko atas." }, { status: 404 });
 
-/** Link khusus toko bawah (tanpa login): hanya pesanan stok kosong, tanpa harga. */
+/** Link khusus toko bawah (tanpa login): hanya pesanan ke toko bawah, tanpa harga. */
 export async function GET(_request: Request, { params }: { params: Promise<{ token: string }> }) {
   if (!(await isValidTokoBawahToken((await params).token))) return denied();
   const data = (await listOpenRequests()).map(({ salesRecordId: _sale, ...row }) => row);

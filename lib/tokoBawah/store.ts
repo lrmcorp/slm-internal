@@ -22,16 +22,18 @@ async function onHandBySku(skus: string[]) {
   const products = skus.length
     ? await prisma.inventoryProduct.findMany({
       where: { sku: { in: skus, mode: "insensitive" } },
-      select: { sku: true, name: true, balances: { select: { quantity: true, location: { select: { isActive: true } } } } }
+      select: { sku: true, name: true, costPrice: true, balances: { select: { quantity: true, location: { select: { isActive: true } } } } }
     })
     : [];
   const onHand = new Map<string, number>();
   const names = new Map<string, string>();
+  const costs = new Map<string, number>();
   for (const product of products) {
+    costs.set(refKey(product.sku), num(product.costPrice));
     onHand.set(refKey(product.sku), product.balances.filter((b) => b.location.isActive).reduce((sum, b) => sum + num(b.quantity), 0));
     names.set(refKey(product.sku), product.name);
   }
-  return { onHand, names };
+  return { onHand, names, costs };
 }
 
 /**
@@ -53,16 +55,21 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     const inactive = sale.approvalStatus === "cancelled" || sale.approvalStatus === "rejected" || sale.isPreOrder;
     let shortages: Shortage[] = [];
     if (!inactive) {
-      const { onHand, names } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
-      const released = sale.approvalStatus === "approved" ? await deductedForSale(sale) : false;
-      // Draft tersimpan otomatis saat Admin masih mengetik barang baru ("Tali bh r", "Tali bh re", ...).
-      // Barang yang belum ada di Master Barang baru dipesan setelah nota final, supaya tidak jadi pesanan sampah.
-      const items = sale.approvalStatus === "draft" ? sale.items.filter((item) => names.has(refKey(item.productRef))) : sale.items;
+      const { names, costs } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
+      // Barang toko bawah = barang tanpa harga modal di Master Barang (atau belum ada di master): dipesan seluruh jumlahnya.
+      // Barang yang punya harga modal milik toko atas sendiri, jadi tidak dipesan walau stoknya kosong.
+      // Draft tersimpan otomatis saat Admin masih mengetik barang baru ("Tali bh r", "Tali bh re", ...), jadi barang
+      // yang belum ada di Master Barang baru dipesan setelah nota final.
+      const items = sale.items.filter((item) => {
+        const key = refKey(item.productRef);
+        if (!names.has(key)) return sale.approvalStatus !== "draft";
+        return !((costs.get(key) ?? 0) > 0);
+      });
       shortages = computeShortages(items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);
         return { productRef: item.productRef, name, unit: item.unitSnapshot, quantity: num(item.quantity) };
-      }), onHand, released);
+      }), new Map(), false);
     }
     const byRef = new Map(shortages.map((s) => [refKey(s.productRef), s]));
     const changed: string[] = [];
@@ -101,26 +108,6 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
   }
 }
 
-/**
- * Stok yang sudah dipotong penjualan ini, per barang, dari mutasi stok referensinya. Barang yang tidak ikut
- * terpotong (mis. invoice MJ berisi barang yang belum ada di Master Barang MKR) tidak dihitung terpotong.
- * Tanpa referensi lokal (mis. rilis lewat ERP) dipakai status rilisnya.
- */
-async function deductedForSale(sale: { stockReleaseReference: string | null; stockReleaseStatus: string | null }): Promise<boolean | Map<string, number>> {
-  if (sale.stockReleaseStatus === "reversed") return false;
-  if (sale.stockReleaseReference) {
-    const movements = await prisma.inventoryMovement.findMany({
-      where: { referenceType: "SALE", referenceNumber: sale.stockReleaseReference },
-      select: { quantity: true, product: { select: { sku: true } } }
-    });
-    if (movements.length) {
-      const map = new Map<string, number>();
-      for (const m of movements) map.set(refKey(m.product.sku), (map.get(refKey(m.product.sku)) ?? 0) - num(m.quantity));
-      return map;
-    }
-  }
-  return sale.stockReleaseStatus === "released" || sale.stockReleaseStatus === "already_released";
-}
 
 export function tokoBawahMessage(rows: { customerName: string; transactionNumber: string | null; productRef: string; productName: string; unit: string | null; requestedQty: number }[], link: string) {
   const groups = new Map<string, typeof rows>();
