@@ -1,0 +1,50 @@
+name: CCTV · Bersihkan cache build
+# Sekali pakai: hanya cache build Docker. Image, volume, dan container tidak dihapus.
+on:
+  push:
+    branches: [claude/adoring-meitner-iox0mc]
+    paths: ['.github/workflows/cctv-bersih-cache.yml']
+permissions:
+  contents: read
+concurrency:
+  group: cctv-bersih-cache
+  cancel-in-progress: false
+jobs:
+  bersih:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: cctv-production
+    steps:
+      - name: Hapus cache build Docker
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/cctv_deploy && chmod 600 ~/.ssh/cctv_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s <<'REMOTE'
+          set -uo pipefail
+          ringkas() {
+            df -h / | awk 'NR==2{print "disk terpakai " $5 ", sisa " $4}'
+            docker system df --format '{{.Type}}: {{.TotalCount}} buah, {{.Size}}'
+          }
+          hidup() { docker ps -q --no-trunc | sort; }
+          if pgrep -f 'docker(-compose| compose| buildx)?.* build|docker compose .*--build' >/dev/null; then echo "Ada build berjalan; dibatalkan"; exit 1; fi
+          echo "== Sebelum"; ringkas
+          awal=$(hidup)
+          echo "== Hapus cache"
+          timeout 200 docker builder prune -af </dev/null 2>&1 | tail -1
+          echo "kode: ${PIPESTATUS[0]}"
+          echo "== Sesudah"; ringkas
+          if [ "$awal" = "$(hidup)" ]; then echo "container berjalan: sama ($(docker ps -q | wc -l))"; else echo "container berjalan: BERUBAH"; fi
+          docker ps -a --format '{{.Names}} {{.Status}}' | grep -iE 'unhealthy|restarting|exited' || echo "tidak ada container bermasalah"
+          REMOTE
