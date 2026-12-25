@@ -21,7 +21,7 @@ export function buildExpenseNeoCommand(input: Pick<Expense, "expenseDate" | "tip
   };
 }
 
-async function createSdmSubledgerForExpense(expense: Expense, actor: { id: string; name: string }) {
+export async function createSdmSubledgerForExpense(expense: Expense, actor: { id: string; name: string }) {
   if (!expense.employeeId) return;
 
   const isApproved = expense.approvalStatus === "approved";

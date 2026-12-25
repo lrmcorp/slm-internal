@@ -273,6 +273,11 @@ export function BalanceSheetViewer({ initialReport, tipeOptions }: Props) {
                   </div>
 
                   <div className="flex justify-between py-1.5 text-slate-900">
+                    <span>Prive / Ekuitas Lain</span>
+                    <span className="tabular-nums font-mono">{formatCurrency(report.equity.otherEquity)}</span>
+                  </div>
+
+                  <div className="flex justify-between py-1.5 text-slate-900">
                     <span>Laba Periode Berjalan (Current Net Earnings)</span>
                     <span
                       className={`tabular-nums font-mono ${

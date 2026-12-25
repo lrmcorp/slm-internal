@@ -18,7 +18,7 @@ export default async function BarangMasukPage() {
   return (
     <AppShell>
       <InventoryHeader title="Barang Masuk" description={<>Catat barang yang baru tiba di gudang atau toko. Barang dari PO yang sudah diterima di Pembelian muncul di bawah: pilih lokasi lalu klik <b>Masukkan ke stok</b>. Barang tanpa PO: klik <b>Barang Masuk Manual</b>.</>} />
-      <AddPanel label="Barang Masuk Manual"><InventoryDocumentForm mode="stock-in" canSetKoli={can(access, "inventory.master")} locations={locations} products={products} /></AddPanel>
+      <AddPanel label="Barang Masuk Manual"><InventoryDocumentForm mode="stock-in" locations={locations} products={products} /></AddPanel>
 
       <section className="mb-8">
         <h3 className="mb-3 font-bold text-slate-800">Penerimaan Pembelian (GRN) belum masuk stok</h3>

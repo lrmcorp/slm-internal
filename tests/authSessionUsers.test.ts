@@ -79,7 +79,7 @@ describe("trusted-header session users", () => {
     mocks.findActiveUserByExternalId.mockResolvedValue({ id: "owner-login", name: "Owner", role: "OWNER" });
 
     await expect(getCurrentUser()).resolves.toEqual({ id: "owner-login", name: "Owner", role: "OWNER" });
-    expect(mocks.findActiveUserByExternalId).toHaveBeenCalledWith("owner-login", { touchLastLogin: false });
+    expect(mocks.findActiveUserByExternalId).toHaveBeenCalledWith("owner-login", { touchLastLogin: false, issuedAt: expect.any(Number) });
   });
 
   it("returns viewer when local credential session is missing", async () => {

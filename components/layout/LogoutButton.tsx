@@ -4,6 +4,19 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
 
+/** Perangkat bersama tidak boleh terus menerima notifikasi milik user yang sudah keluar. */
+async function stopPushOnThisDevice() {
+  try {
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
+    if (!subscription) return;
+    await fetch("/api/push/subscription", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ endpoint: subscription.endpoint }) });
+    await subscription.unsubscribe();
+  } catch {
+    // Logout tetap jalan walau langganan gagal dihapus.
+  }
+}
+
 export function LogoutButton({ className = "", label = "Logout" }: { className?: string; label?: string }) {
   const router = useRouter();
   const [loggingOut, setLoggingOut] = useState(false);
@@ -12,6 +25,7 @@ export function LogoutButton({ className = "", label = "Logout" }: { className?:
   async function executeLogout() {
     setLoggingOut(true);
     try {
+      await stopPushOnThisDevice();
       await fetch("/api/auth/logout", { method: "POST" });
       router.push("/login");
       router.refresh();

@@ -49,6 +49,7 @@ export default async function AuditTrailPage({ searchParams }: Props) {
   const params = await searchParams || {};
   const result = await listAuditPaginated({
     role,
+    extraRoles: access.extraRoles,
     from: valueOf(params, "from"),
     to: valueOf(params, "to"),
     entityType: valueOf(params, "entityType"),

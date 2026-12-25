@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { findRepeatDetection } from "@/lib/cctv/repeatDetection";
 import { prisma } from "@/lib/db/prisma";
+import { withoutCctvTokens } from "@/lib/cctv/evidenceUrl";
 import crypto from "node:crypto";
 import { CCTV_TOKEN, fetchSnapshotCaptureDate, matchesToken } from "@/lib/cctv/client";
 import { notifyCctvAlert, notifyCctvStaff } from "@/lib/push/notify";
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
 
   let payload: CctvWebhookPayload;
   try {
-    payload = JSON.parse(rawBody || "{}");
+    payload = withoutCctvTokens(JSON.parse(rawBody || "{}"));
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON format in request body" },

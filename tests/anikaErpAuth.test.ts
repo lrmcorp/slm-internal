@@ -77,7 +77,7 @@ describe("Anika ERP authentication", () => {
     expect(mocks.prisma.user.create).toHaveBeenCalledWith({
       data: expect.objectContaining({ externalId: "anika:1", email: "owner@example.test", role: "OWNER" })
     });
-    expect(mocks.setLocalSessionCookie).toHaveBeenCalledWith("anika:1");
+    expect(mocks.setLocalSessionCookie).toHaveBeenCalledWith("anika:1", "OWNER", expect.any(Array));
     expect(mocks.cookieSet).toHaveBeenCalledWith("aneka_jaya_erp_token", "erp-token", expect.objectContaining({
       httpOnly: true,
       maxAge: 43_200

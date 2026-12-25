@@ -72,7 +72,7 @@ export async function getProductSalesReport(
       },
       isTestTransaction: false,
       approvalStatus: {
-        notIn: ["cancelled", "rejected"],
+        notIn: ["cancelled", "rejected", "draft", "pending_approval"],
       },
     },
     include: {

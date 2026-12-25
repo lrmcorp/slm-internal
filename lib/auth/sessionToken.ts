@@ -12,7 +12,7 @@ export const OWNER_IDLE_TTL_SECONDS = 60 * 60 * 24;
 /** Perpanjangan paling sering tiap 5 menit, supaya tidak menulis cookie di setiap request. */
 const REFRESH_AFTER_SECONDS = 60 * 5;
 
-export type SessionPayload = { externalId: string; name?: string; role?: Role; exp: number };
+export type SessionPayload = { externalId: string; name?: string; role?: Role; roles?: Role[]; iat?: number; exp: number };
 
 export function sessionTtlFor(role?: Role) {
   return role === "OWNER" ? OWNER_IDLE_TTL_SECONDS : SESSION_TTL_SECONDS;
@@ -96,16 +96,25 @@ function decodePayload(value: string): SessionPayload | null {
     if (!parsed.exp || typeof parsed.exp !== "number") return null;
     if (parsed.exp <= Math.floor(Date.now() / 1000)) return null;
     const role = ROLES.includes(parsed.role as Role) ? (parsed.role as Role) : undefined;
-    return { externalId: parsed.externalId, name: typeof parsed.name === "string" ? parsed.name : undefined, role, exp: parsed.exp };
+    const roles = Array.isArray(parsed.roles) ? parsed.roles.filter((r) => ROLES.includes(r)) : undefined;
+    return {
+      externalId: parsed.externalId, name: typeof parsed.name === "string" ? parsed.name : undefined, role, exp: parsed.exp,
+      ...(roles?.length ? { roles } : {}),
+      // Token lama belum mencatat waktu login; perkiraannya dari masa berlaku.
+      iat: typeof parsed.iat === "number" ? parsed.iat : parsed.exp - sessionTtlFor(role)
+    };
   } catch {
     return null;
   }
 }
 
-export function createSessionToken(externalId: string, role?: Role, now = Date.now()) {
+/** `extraRoles`: sesi berlaku sampai jam kerja role yang paling akhir. `iat` = waktu login, tetap sama saat sesi diperpanjang. */
+export function createSessionToken(externalId: string, role?: Role, now = Date.now(), options: { extraRoles?: readonly Role[]; iat?: number } = {}) {
+  const extras = (options.extraRoles ?? []).filter((r) => r !== role);
   const ttlExp = Math.floor(now / 1000) + sessionTtlFor(role);
-  const body: SessionPayload = { externalId, exp: role === "OWNER" ? ttlExp : Math.min(ttlExp, accessEndEpoch(now, role)) };
+  const body: SessionPayload = { externalId, iat: options.iat ?? Math.floor(now / 1000), exp: role === "OWNER" ? ttlExp : Math.min(ttlExp, Math.max(...[role, ...extras].map((r) => accessEndEpoch(now, r)))) };
   if (role) body.role = role;
+  if (role && extras.length) body.roles = [role, ...extras];
   const payload = Buffer.from(JSON.stringify(body)).toString("base64url");
   return `${payload}.${sign(payload)}`;
 }
@@ -131,5 +140,5 @@ export function renewedOwnerToken(token?: string | null, now = Date.now()): stri
   if (!session || session.role !== "OWNER") return null;
   const remaining = session.exp - Math.floor(now / 1000);
   if (remaining > OWNER_IDLE_TTL_SECONDS - REFRESH_AFTER_SECONDS) return null;
-  return createSessionToken(session.externalId, "OWNER", now);
+  return createSessionToken(session.externalId, "OWNER", now, { iat: session.iat });
 }

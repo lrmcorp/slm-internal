@@ -70,6 +70,12 @@ export const penjualanSchema = z.object({
   // Satu kode barang cukup satu baris; tambahan jumlah diisi di qty baris yang sudah ada.
   const firstRowByCode = new Map<string, number>();
   data.items.forEach((item, index) => {
+    const maxDiscount = item.discountType === "percent" ? 100 : item.quantity * item.unitPrice;
+    if (!data.isDraft && item.discount > maxDiscount + 0.01) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: "Diskon tidak boleh melebihi harga barang", path: ["items", index, "discount"] });
+    }
+  });
+  data.items.forEach((item, index) => {
     const code = (item.productRef || "").trim().toUpperCase();
     if (!code) return;
     const first = firstRowByCode.get(code);

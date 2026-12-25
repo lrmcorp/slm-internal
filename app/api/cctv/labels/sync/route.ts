@@ -6,7 +6,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import { fetchSnapshotCaptureDate } from "@/lib/cctv/client";
-import { sanitizeReceiptPhotoUrl } from "@/lib/deliveryOrders/photos";
+import { mergeCctvReceiptPhoto, sanitizeReceiptPhotoUrl } from "@/lib/deliveryOrders/photos";
+import { withoutCctvTokens } from "@/lib/cctv/evidenceUrl";
 
 import { CCTV_LABEL_TOKEN, matchesToken } from "@/lib/cctv/client";
 
@@ -166,6 +167,7 @@ export async function POST(request: Request) {
       }
     }
 
+    evidence_url = withoutCctvTokens(evidence_url);
     const cleanInvoice = typeof invoice_number === "string" ? invoice_number.trim() : (invoice_number ? String(invoice_number).trim() : "");
     const cleanRef = typeof slm_reference === "string" ? slm_reference.trim() : (slm_reference ? String(slm_reference).trim() : "");
 
@@ -234,6 +236,7 @@ export async function POST(request: Request) {
         packingStatus: sales.deliveryOrder.packingStatus,
         packedAt: sales.deliveryOrder.packedAt,
         packedByNameSnapshot: sales.deliveryOrder.packedByNameSnapshot,
+        receiptPhotoUrl: withoutCctvTokens(sales.deliveryOrder.receiptPhotoUrl),
       };
 
       await prisma.deliveryOrder.update({
@@ -242,7 +245,7 @@ export async function POST(request: Request) {
           packingStatus: isPacked ? "sudah" : sales.deliveryOrder.packingStatus,
           packedAt: isPacked ? (sales.deliveryOrder.packedAt || packedDate) : sales.deliveryOrder.packedAt,
           packedByNameSnapshot: isPacked ? (sales.deliveryOrder.packedByNameSnapshot || "CCTV Auto-Packing") : sales.deliveryOrder.packedByNameSnapshot,
-          receiptPhotoUrl: resolvedPhotoUrl || sales.deliveryOrder.receiptPhotoUrl
+          receiptPhotoUrl: resolvedPhotoUrl ? mergeCctvReceiptPhoto(sales.deliveryOrder.receiptPhotoUrl, resolvedPhotoUrl) : sales.deliveryOrder.receiptPhotoUrl
         }
       });
 

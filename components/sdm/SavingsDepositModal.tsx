@@ -218,7 +218,7 @@ export function SavingsDepositModal({
           <div className="rounded border border-slate-200 bg-slate-50 p-3 text-xs text-slate-500">
             <span className="font-semibold text-slate-900 uppercase tracking-wider">Jurnal Otomatis:</span>
             <div className="mt-1 flex justify-between">
-              <span>Debit: Kas & Bank (1-1001 / Rekening Terkait)</span>
+              <span>{source === "SALARY_DEDUCTION" ? "Debit: Utang Gaji (2-1002)" : "Debit: Kas & Bank (1-1001 / Rekening Terkait)"}</span>
               <span className="font-medium text-slate-900">{formatCurrency(amount || 0)}</span>
             </div>
             <div className="flex justify-between">

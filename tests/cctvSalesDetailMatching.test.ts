@@ -114,7 +114,7 @@ describe("CCTV Transaction Detail Matching & Image Proxy Sanitization", () => {
       const sanitized = sanitizeReceiptPhotoUrl(rawUrl);
 
       expect(sanitized).toBe(
-        `/api/cctv/evidence?url=${encodeURIComponent(rawUrl)}`
+        `/api/cctv/evidence?url=${encodeURIComponent(rawUrl.replace("?token=abc", ""))}`
       );
     });
 
