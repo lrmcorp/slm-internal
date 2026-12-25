@@ -3,7 +3,8 @@ import { findRepeatDetection } from "@/lib/cctv/repeatDetection";
 import { prisma } from "@/lib/db/prisma";
 import crypto from "node:crypto";
 import { CCTV_TOKEN, fetchSnapshotCaptureDate, matchesToken } from "@/lib/cctv/client";
-import { notifyCctvAlert } from "@/lib/push/notify";
+import { notifyCctvAlert, notifyCctvStaff } from "@/lib/push/notify";
+import { dailyReportText, type PeopleReport } from "@/lib/cctv/peopleFormat";
 
 function verifyToken(request: Request, rawBody?: string): boolean {
   // 1. Cek Header X-CCTV-Token
@@ -101,6 +102,20 @@ export async function POST(request: Request) {
   }
 
   try {
+    // Dua kejadian ini hanya notifikasi; datanya tetap di server CCTV.
+    if (payload.event_type === "staff_candidate" || payload.event_type === "people_daily_report") {
+      const report = payload.data as unknown as PeopleReport | undefined;
+      const complete = Array.isArray(report?.admins) && Array.isArray(report?.packing) && Boolean(report?.packing_unnamed);
+      if (payload.event_type === "people_daily_report" && !complete) {
+        return NextResponse.json({ error: "Invalid payload: data laporan tidak lengkap" }, { status: 400 });
+      }
+      await notifyCctvStaff({
+        title: payload.title?.trim() || "Laporan CCTV",
+        body: payload.event_type === "people_daily_report" ? dailyReportText(report!) : payload.message?.trim() || "Ada wajah yang perlu diberi nama.",
+        tag: `cctv-${payload.event_id || payload.event_type}`,
+      });
+      return NextResponse.json({ status: "ok", received_id: payload.event_id || null, event_type: payload.event_type });
+    }
 
     const { event_id, event_type, severity, title, message, occurred_at, camera, data } = payload;
 
@@ -355,6 +370,7 @@ export async function POST(request: Request) {
             notes: message || title || "Kamera CCTV terputus atau offline",
           },
         });
+        void notifyCctvAlert({ eventId: event_id, title, message, cameraName: camera?.name });
         break;
       }
 

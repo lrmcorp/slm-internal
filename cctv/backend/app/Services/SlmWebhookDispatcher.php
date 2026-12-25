@@ -21,15 +21,15 @@ class SlmWebhookDispatcher
         };
 
         $title = match ($type) {
-            'anomaly' => "Dugaan Anomali Meja Packing ({$cameraName})",
-            'restricted_entry' => "Ada Orang di Area Terlarang ({$cameraName})",
+            'anomaly' => "Perlu Dicek: Area Packing ({$cameraName})",
+            'restricted_entry' => "Perlu Dicek: Orang di Area Terlarang ({$cameraName})",
             'camera_offline' => "Kamera CCTV Offline ({$cameraName})",
             'person_absent' => "Meja Packing Kosong ({$cameraName})",
             default => "Pemberitahuan CCTV ({$cameraName})",
         };
 
         $message = match ($type) {
-            'anomaly' => "Barang dikeluarkan dari area meja packing tanpa melalui rute packing resmi pada {$cameraName}.",
+            'anomaly' => ($incident->reason ?: 'Ada gerakan keluar toko yang tidak lewat jalur pengemasan.')." Kamera {$cameraName}. Belum tentu ada masalah, cek rekamannya.",
             'restricted_entry' => ($incident->reason ?: 'Orang terlihat di area terlarang.')." Kamera {$cameraName}, ".($incident->occurred_at ?? now())->timezone('Asia/Jakarta')->format('H:i').' WIB.',
             'camera_offline' => "Kamera {$cameraName} terputus atau tidak merespons stream video.",
             'person_absent' => "Petugas tidak terdeteksi di {$cameraName} melebihi batas waktu toleransi.",

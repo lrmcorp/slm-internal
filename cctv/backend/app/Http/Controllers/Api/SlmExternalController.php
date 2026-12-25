@@ -144,7 +144,7 @@ class SlmExternalController extends Controller
                 'event_type' => $incident->type === 'person_absent' ? 'desk_empty' : $incident->type,
                 'severity' => $sev,
                 'title' => match ($incident->type) {
-                    'anomaly' => "Anomali Meja Packing ({$camName})",
+                    'anomaly' => "Perlu Dicek: Area Packing ({$camName})",
                     'camera_offline' => "Kamera CCTV Offline ({$camName})",
                     'person_absent' => "Meja Packing Kosong ({$camName})",
                     default => "Kejadian CCTV ({$camName})",

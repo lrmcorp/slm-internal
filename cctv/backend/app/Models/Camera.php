@@ -45,11 +45,29 @@ class Camera extends Model
             'guard_enabled' => 'boolean', 'guard_days' => 'array', 'speaker_enabled' => 'boolean'];
     }
 
+    public function hasZone(string $type): bool
+    {
+        return in_array($type, array_column((array) $this->zones, 'type'), true);
+    }
+
+    /** Zona bawaan seluruh gambar tidak punya "luar toko", jadi barang keluar tidak akan pernah terdeteksi. */
+    public function pathZonesReady(): bool
+    {
+        $points = array_column((array) $this->zones, 'points', 'type');
+        if (!$this->zones_approved_at || !isset($points['store_boundary'], $points['box_area'], $points['packing_route'])) {
+            return false;
+        }
+        $full = json_encode(self::DEFAULT_FULL_FRAME_ZONES[0]['points'], JSON_PRESERVE_ZERO_FRACTION);
+        $isFull = fn ($zone) => json_encode(array_map(fn ($p) => array_map('floatval', $p), $zone), JSON_PRESERVE_ZERO_FRACTION) === $full;
+        return !$isFull($points['store_boundary']) && !$isFull($points['packing_route']);
+    }
+
     public function applyFullFrameZones(bool $autoApprove = true): self
     {
-        // Area terlarang tetap dipertahankan; full-frame hanya mengganti zona deteksi paket.
-        $restricted = array_values(array_filter((array) $this->zones, fn ($zone) => ($zone['type'] ?? null) === 'restricted_zone'));
-        $this->zones = array_merge(self::DEFAULT_FULL_FRAME_ZONES, $restricted);
+        // Full-frame hanya mengganti tiga zona deteksi paket; zona lain yang sudah digambar dipertahankan.
+        $replaced = array_column(self::DEFAULT_FULL_FRAME_ZONES, 'type');
+        $kept = array_values(array_filter((array) $this->zones, fn ($zone) => !in_array($zone['type'] ?? null, $replaced, true)));
+        $this->zones = array_merge(self::DEFAULT_FULL_FRAME_ZONES, $kept);
         if ($autoApprove) {
             $this->zones_approved_at = now();
             $this->status = 'active';

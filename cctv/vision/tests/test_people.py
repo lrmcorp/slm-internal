@@ -1,0 +1,198 @@
+from datetime import datetime, timezone
+import os
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, StorefrontCounter, vote_identity
+os.environ.setdefault("CCTV_INGEST_TOKEN", "x" * 32)
+import people_worker as pw
+
+
+def person(x, y=0.9, height=0.5, width=0.12):
+    return {"box": [x - width / 2, y - height, x + width / 2, y], "score": 0.9}
+
+
+def track(name, x, staff_id=None, checked=True):
+    return PersonTrack(name, person(x)["box"], 0, 0, staff_id=staff_id, face_checked=checked)
+
+
+def vector(seed, noise=0.0):
+    base = np.random.default_rng(seed).normal(size=128)
+    if noise:
+        base += np.random.default_rng(seed + 999).normal(size=128) * noise
+    return (base / np.linalg.norm(base)).astype(np.float32)
+
+
+staff = lambda t: t.staff_id is not None
+
+
+class TrackerTest(unittest.TestCase):
+    def test_same_person_keeps_id_and_two_people_stay_apart(self):
+        tracker = PersonTracker()
+        a, b = tracker.update([person(.2), person(.7)], 0)
+        for second in range(1, 6):
+            seen = tracker.update([person(.7 - .02 * second), person(.2 + .02 * second)], second)
+            self.assertEqual({a.id, b.id}, {t.id for t in seen})
+        self.assertAlmostEqual(.3, a.foot[0], 3)
+
+    def test_name_needs_two_votes(self):
+        t = track("a", .5)
+        vote_identity(t, 3)
+        self.assertIsNone(t.staff_id)
+        vote_identity(t, 3)
+        self.assertEqual(3, t.staff_id)
+        vote_identity(t, 4)
+        self.assertEqual(3, t.staff_id)
+
+
+class ServedTest(unittest.TestCase):
+    def meet(self, seconds, x=.6, other=None, admins={1}):
+        counter, events = ServiceCounter(), []
+        admin, customer = track("admin", .5, 1), other or track("c", x)
+        for now in range(seconds + 1):
+            events += counter.update([admin, customer], admins, staff, now)
+        for now in range(seconds + 1, seconds + 8):
+            events += counter.update([admin], admins, staff, now)
+        return events
+
+    def test_fifteen_seconds_counts_once(self):
+        events = self.meet(15)
+        self.assertEqual(1, len(events))
+        self.assertEqual((1, 15, True), (events[0]["staff_id"], events[0]["seconds"], events[0]["verified"]))
+
+    def test_short_far_colleague_or_non_admin_does_not_count(self):
+        self.assertEqual([], self.meet(14))
+        self.assertEqual([], self.meet(60, x=.95))
+        self.assertEqual([], self.meet(60, other=track("b", .6, 2)))
+        self.assertEqual([], self.meet(60, admins={9}))
+
+    def test_same_face_is_not_counted_twice(self):
+        counter, events = ServiceCounter(), []
+        for start, name in ((0, "c1"), (100, "c2")):
+            customer = track(name, .6)
+            customer.face_key = "wajah"
+            for now in range(start, start + 20):
+                events += counter.update([track("admin", .5, 1), customer], {1}, staff, now)
+            events += counter.update([], {1}, staff, start + 30)
+        self.assertEqual(1, len(events))
+
+
+class IdleTest(unittest.TestCase):
+    def test_idle_counts_from_the_start_of_stillness(self):
+        meter = IdleMeter(idle_after=180)
+        for now in range(0, 61):
+            meter.observe("a", True, now)
+        for now in range(61, 361):
+            meter.observe("a", False, now)
+        self.assertEqual([("a", 360, 300)], meter.take(360))
+        self.assertEqual([], meter.take(361))
+
+    def test_short_pause_and_absence_are_not_idle(self):
+        meter = IdleMeter(idle_after=180)
+        for now in range(0, 170):
+            meter.observe("a", False, now)
+        meter.observe("a", False, 5000)
+        self.assertEqual([("a", 169, 0)], meter.take(5000))
+
+
+class StorefrontTest(unittest.TestCase):
+    ZONE = [[0, .5], [1, .5], [1, 1], [0, 1]]
+
+    def test_standing_counts_and_passing_does_not(self):
+        counter, events = StorefrontCounter(), []
+        still, passing = track("s", .3), track("p", .1)
+        for now in range(12):
+            passing.box = person(.05 + .08 * now)["box"]
+            events += counter.update([still, passing], self.ZONE, staff, now)
+        self.assertEqual(1, len(events))
+        self.assertEqual([], StorefrontCounter().update([still], None, staff, 1))
+
+
+class GalleryTest(unittest.TestCase):
+    def stay(self, gallery, seconds, step=60, start=0):
+        for now in range(start, start + seconds + 1, step):
+            face = gallery.remember(vector(1, .2 if now % 120 else 0), now, b"foto", 60)
+        return face
+
+    def test_candidate_only_after_two_hours_of_continuous_presence(self):
+        gallery = FaceGallery()
+        self.stay(gallery, 7140)
+        self.assertEqual([], gallery.candidates())
+        face = self.stay(gallery, 60, start=7200)
+        self.assertEqual([face], gallery.candidates())
+
+    def test_long_gap_restarts_the_clock_and_customer_photo_is_not_kept(self):
+        gallery = FaceGallery()
+        face = self.stay(gallery, 1700)
+        self.assertIsNone(face.photo)
+        self.stay(gallery, 5500, start=4000)
+        self.assertEqual([], gallery.candidates())
+
+    def test_unseen_faces_leave_ram(self):
+        gallery = FaceGallery()
+        gallery.remember(vector(1), 0)
+        gallery.remember(vector(2), 20000)
+        self.assertEqual(1, len(gallery.faces))
+
+    def test_staff_match_and_rejected_profile_is_not_resubmitted(self):
+        gallery = FaceGallery()
+        gallery.set_staff([{"id": 7, "embeddings": [vector(1).tolist()]}])
+        self.assertEqual(7, gallery.match_staff(vector(1, .2)))
+        self.assertIsNone(gallery.match_staff(vector(2)))
+        face = self.stay(gallery, 7200)
+        face.submitted_id = 7
+        gallery.set_staff([])
+        self.assertEqual([], gallery.candidates())
+        self.assertFalse(gallery.long_stay(face.key, 60))
+
+
+class WorkerTest(unittest.TestCase):
+    def worker(self, people, face=None):
+        session = mock.Mock(headers={})
+        detector = mock.Mock(detect=mock.Mock(side_effect=lambda frame: people()))
+        return pw.PeopleWorker(session, detector, face)
+
+    def test_admin_with_customer_becomes_one_event_without_face_data(self):
+        faces = mock.Mock(read=lambda frame, box: (vector(1 if box[0] < .5 else 2), np.zeros((20, 20, 3), np.uint8), 60))
+        w = self.worker(lambda: [person(.45), person(.58)], faces)
+        w.apply({"staff": [{"id": 1, "role": "admin", "embeddings": [vector(1).tolist()]}], "cameras": []})
+        state = pw.CameraState(1)
+        frame = np.random.default_rng(0).integers(0, 255, (270, 240, 3), np.uint8)
+        for now in range(25):
+            w.process(state, np.roll(frame, now, 1), now)
+        w.queue(1, state.service.flush(25, w.is_staff), 25)
+        self.assertEqual(1, len(w.outbox))
+        self.assertEqual(("served", 1, True), tuple(w.outbox[0][k] for k in ("type", "staff_id", "verified")))
+        self.assertEqual({"type", "staff_id", "seconds", "verified", "source_event_id", "camera_id", "started_at", "ended_at"}, set(w.outbox[0]))
+
+    def test_still_packer_is_idle_and_moving_packer_is_not(self):
+        rng = np.random.default_rng(0)
+        base = rng.integers(0, 255, (270, 240, 3), np.uint8)
+        for moving in (False, True):
+            w = self.worker(lambda: [person(.5)])
+            state = pw.CameraState(1)
+            state.zones = [{"type": "packing_area", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}]
+            for now in range(400):
+                frame = base.copy()
+                if moving:
+                    y = 130 + (now % 5) * 8
+                    frame[y:y + 40, 105:135] = 255
+                w.process(state, frame, now)
+            w.collect_idle(400)
+            event = w.outbox[0]
+            self.assertGreater(event["seconds"], 380)
+            self.assertEqual(moving, event["idle_seconds"] == 0)
+
+    def test_failed_upload_keeps_events_and_hours_use_wib(self):
+        w = self.worker(lambda: [])
+        w.model_folder = "/nonexistent"
+        w.queue(1, [{"type": "storefront", "staff_id": None, "seconds": 6, "verified": False, "start": 0, "end": 6}], 6)
+        w.session.post.return_value.raise_for_status.side_effect = pw.requests.HTTPError()
+        with mock.patch.object(pw, "fetch_models", return_value=False), self.assertRaises(pw.requests.HTTPError):
+            w.sync(True)
+        self.assertEqual(1, len(w.outbox))
+        at = lambda h: datetime(2026, 12, 26, h, 30, tzinfo=timezone.utc)
+        self.assertTrue(pw.open_now("07:00-19:00", at(0)))
+        self.assertFalse(pw.open_now("07:00-19:00", at(12)))

@@ -1,0 +1,136 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Jobs\SendSlmWebhookNotification;
+use App\Models\Camera;
+use App\Models\PeopleEvent;
+use App\Models\StaffProfile;
+use App\Services\PeopleReport;
+use Carbon\CarbonImmutable;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
+
+class PeopleController extends Controller
+{
+    /** Denyut dari people_worker, dijawab dengan daftar wajah staf dan zona terbaru. */
+    public function sync(Request $request)
+    {
+        $data = $request->validate(['active' => 'required|boolean', 'faces_ready' => 'required|boolean',
+            'cameras' => 'present|array|max:32', 'cameras.*' => 'integer']);
+        Cache::put(PeopleReport::WORKER_CACHE_KEY, ['at' => now()->toIso8601String(),
+            'faces_ready' => $data['faces_ready'], 'cameras' => array_map('intval', $data['cameras'])], now()->addDay());
+
+        return response()->json([
+            'staff' => StaffProfile::all()->map(fn ($p) => ['id' => $p->id, 'role' => $p->role, 'embeddings' => $p->embeddings]),
+            'cameras' => Camera::orderBy('id')->get(['id', 'stream_env_key', 'zones']),
+        ]);
+    }
+
+    public function events(Request $request)
+    {
+        $data = $request->validate([
+            'events' => 'required|array|max:100',
+            'events.*.source_event_id' => 'required|uuid',
+            'events.*.type' => ['required', Rule::in(PeopleEvent::TYPES)],
+            'events.*.camera_id' => 'nullable|integer',
+            'events.*.staff_id' => 'nullable|integer',
+            'events.*.seconds' => 'required|integer|between:0,86400',
+            'events.*.idle_seconds' => 'nullable|integer|between:0,86400',
+            'events.*.verified' => 'required|boolean',
+            'events.*.started_at' => 'required|date',
+            'events.*.ended_at' => 'required|date',
+        ]);
+        $cameras = Camera::pluck('id')->flip();
+        $staff = StaffProfile::pluck('id')->flip();
+        // Kejadian milik profil yang sudah dihapus tidak boleh berubah menjadi "belum bernama".
+        $known = array_filter($data['events'], fn ($e) => empty($e['staff_id']) || $staff->has($e['staff_id']));
+        $rows = array_map(fn ($e) => [
+            'source_event_id' => $e['source_event_id'], 'type' => $e['type'],
+            'camera_id' => isset($e['camera_id']) && $cameras->has($e['camera_id']) ? $e['camera_id'] : null,
+            'staff_profile_id' => $e['staff_id'] ?? null,
+            'seconds' => $e['seconds'], 'idle_seconds' => min($e['seconds'], $e['idle_seconds'] ?? 0), 'verified' => $e['verified'],
+            'started_at' => CarbonImmutable::parse($e['started_at'])->utc(), 'ended_at' => CarbonImmutable::parse($e['ended_at'])->utc(),
+        ], array_values($known));
+
+        return response()->json(['saved' => PeopleEvent::insertOrIgnore($rows)]);
+    }
+
+    public function candidate(Request $request)
+    {
+        $request->merge(['embeddings' => json_decode((string) $request->input('embeddings'), true)]);
+        $data = $request->validate([
+            'embeddings' => 'required|array|min:1|max:8', 'embeddings.*' => 'required|array|size:128', 'embeddings.*.*' => 'required|numeric|between:-1,1',
+            'first_seen_at' => 'required|date', 'photo' => 'required|image|max:1024',
+        ]);
+        $profile = StaffProfile::create([
+            'status' => 'candidate', 'embeddings' => $data['embeddings'],
+            'photo_path' => $request->file('photo')->store('cctv/staff', 'local'),
+            'first_seen_at' => CarbonImmutable::parse($data['first_seen_at'])->utc(),
+        ]);
+        SendSlmWebhookNotification::dispatch([
+            'event_id' => "cctv_staff_{$profile->id}", 'event_type' => 'staff_candidate', 'severity' => 'info',
+            'title' => 'Wajah baru perlu diberi nama',
+            'message' => 'Satu orang sudah lebih dari 2 jam di toko. Beri nama kalau dia staf, atau hapus kalau bukan.',
+            'occurred_at' => now()->toIso8601String(), 'data' => ['staff_id' => $profile->id],
+        ])->onQueue('alerts');
+
+        return response()->json(['id' => $profile->id], 201);
+    }
+
+    public function report(Request $request, PeopleReport $report)
+    {
+        $data = $request->validate(['from' => 'required|date_format:Y-m-d', 'to' => 'required|date_format:Y-m-d|after_or_equal:from']);
+        $from = CarbonImmutable::parse($data['from'], 'Asia/Jakarta');
+        $to = CarbonImmutable::parse($data['to'], 'Asia/Jakarta');
+        abort_if($from->diffInDays($to) > 92, 422, 'Rentang laporan paling lama 93 hari.');
+
+        return response()->json($report->build($from, $to));
+    }
+
+    public function staff()
+    {
+        return response()->json(['staff' => StaffProfile::orderByRaw("status = 'candidate' desc")->orderBy('name')->orderBy('id')->get()]);
+    }
+
+    /** Memberi nama. Nama yang sudah ada berarti orang yang sama: contoh wajah dan catatannya digabung. */
+    public function update(Request $request, StaffProfile $profile)
+    {
+        $request->merge(['name' => trim((string) $request->input('name'))]);
+        $data = $request->validate(['name' => 'required|string|max:80', 'role' => ['required', Rule::in(StaffProfile::ROLES)]]);
+        $same = StaffProfile::where('status', 'active')->where('id', '!=', $profile->id)
+            ->whereRaw('lower(name) = ?', [mb_strtolower($data['name'])])->first();
+
+        return DB::transaction(function () use ($profile, $data, $same) {
+            if (!$same) {
+                $profile->update($data + ['status' => 'active']);
+                return response()->json(['staff' => $profile, 'merged' => false]);
+            }
+            $same->update(['role' => $data['role'],
+                'embeddings' => array_slice(array_merge($same->embeddings, $profile->embeddings), -StaffProfile::MAX_EMBEDDINGS)]);
+            PeopleEvent::where('staff_profile_id', $profile->id)->update(['staff_profile_id' => $same->id]);
+            $profile->delete();
+            return response()->json(['staff' => $same, 'merged' => true]);
+        });
+    }
+
+    /** Menghapus wajah, foto, dan catatan pribadi orang itu. */
+    public function destroy(StaffProfile $profile)
+    {
+        DB::transaction(function () use ($profile) {
+            PeopleEvent::where('staff_profile_id', $profile->id)->delete();
+            $profile->delete();
+        });
+        return response()->json(['ok' => true]);
+    }
+
+    public function photo(StaffProfile $profile)
+    {
+        abort_unless($profile->photo_path && Storage::disk('local')->exists($profile->photo_path), 404);
+        return Storage::disk('local')->response($profile->photo_path, null, ['Cache-Control' => 'private, no-store']);
+    }
+}
