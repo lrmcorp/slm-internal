@@ -117,8 +117,12 @@ class SendIncidentNotification implements ShouldQueue
             'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer', 'assertion' => $jwt,
         ])->throw()->json('access_token');
         [$title, $body, $url] = $this->summary($incident);
+        $sent = 0;
+        $error = null;
         foreach ($tokens as $token) {
-            Http::withToken($oauth)->timeout(10)->post(
+            // Satu HP yang tokennya mati tidak boleh menahan HP lain.
+            try {
+            $response = Http::withToken($oauth)->timeout(10)->post(
                 "https://fcm.googleapis.com/v1/projects/{$project}/messages:send",
                 ['message' => [
                     'token' => decrypt($token->token_encrypted),
@@ -127,7 +131,19 @@ class SendIncidentNotification implements ShouldQueue
                     'android' => ['priority' => 'high'],
                     'apns' => ['payload' => ['aps' => ['sound' => 'default']]],
                 ]]
-            )->throw();
+            );
+                if ($response->status() === 404 || str_contains($response->body(), 'UNREGISTERED')) {
+                    DB::table('device_tokens')->where('token_hash', $token->token_hash)->delete();
+                }
+                $response->throw();
+                $sent++;
+            } catch (\Throwable $e) {
+                $error = $e;
+            }
+        }
+        // Mengulang bila sebagian sudah terkirim akan menggandakan notifikasi di HP yang berhasil.
+        if ($sent === 0 && $error) {
+            throw $error;
         }
     }
 

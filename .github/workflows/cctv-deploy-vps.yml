@@ -57,6 +57,9 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s <<'REMOTE'
           set -euo pipefail
+          # Kunci yang sama dengan deploy SLM: keduanya menarik kode ke /opt/slm.
+          exec 9>/var/lock/slm-deploy.lock
+          flock -w 1200 9 || { echo "Deploy lain masih berjalan lebih dari 20 menit"; exit 1; }
           cd /opt/slm
           git fetch --quiet origin main
           git merge --ff-only --quiet origin/main
@@ -67,7 +70,7 @@ jobs:
           port=$(grep -E '^CCTV_WEB_PORT=' .env | tail -1 | cut -d= -f2 || true)
           for attempt in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port:-8095}/login" || true)
-            [ "$code" = "200" ] && { echo "CCTV web sehat"; exit 0; }
+            [ "$code" = "200" ] && { git -C /opt/slm rev-parse HEAD > /opt/slm/.cctv-deployed-rev; rm -f /opt/slm/.cctv-deploy-pending; echo "CCTV web sehat"; exit 0; }
             sleep 2
           done
           echo "CCTV web belum sehat (HTTP $code); cek: docker compose -p cctvslm logs --tail=80 web"

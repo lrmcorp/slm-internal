@@ -122,8 +122,12 @@ class FaceGallery:
             return None
         return scores[0][1]
 
-    def remember(self, embedding, now: float, photo: bytes | None = None, quality: float = 0.0) -> Face:
+    def forget(self, now: float):
+        """Buang wajah yang sudah lama tidak terlihat, juga saat toko tutup dan tidak ada wajah baru."""
         self.faces = {k: f for k, f in self.faces.items() if now - f.last_seen <= self.forget_seconds}
+
+    def remember(self, embedding, now: float, photo: bytes | None = None, quality: float = 0.0) -> Face:
+        self.forget(now)
         best, score = None, self.SAME_THRESHOLD
         for face in self.faces.values():
             similarity = max(float(np.dot(sample, embedding)) for sample in face.samples)
@@ -182,10 +186,11 @@ class Meeting:
 class ServiceCounter:
     """Customer dilayani: admin yang dikenal berdekatan dengan orang yang bukan staf minimal 15 detik, di mana pun."""
 
-    def __init__(self, min_seconds: float = 15, distance: float = 1.1, gap_seconds: float = 4):
+    def __init__(self, min_seconds: float = 15, distance: float = 1.1, gap_seconds: float = 4,
+                 recent: RecentKeys | None = None):
         self.min_seconds, self.distance, self.gap_seconds = min_seconds, distance, gap_seconds
         self.meetings: dict[tuple, Meeting] = {}
-        self.recent = RecentKeys()
+        self.recent = recent or RecentKeys()
 
     def update(self, visible: list[PersonTrack], admins: set[int], is_staff, now: float) -> list[dict]:
         for admin in (t for t in visible if t.staff_id in admins):
@@ -270,10 +275,10 @@ class IdleMeter:
 class StorefrontCounter:
     """Orang yang berhenti di zona depan toko lebih dari 5 detik. Hanya lewat tidak dihitung."""
 
-    def __init__(self, min_seconds: float = 5, max_move: float = 0.8):
+    def __init__(self, min_seconds: float = 5, max_move: float = 0.8, recent: RecentKeys | None = None):
         self.min_seconds, self.max_move = min_seconds, max_move
         self.anchors: dict[str, tuple] = {}
-        self.recent = RecentKeys()
+        self.recent = recent or RecentKeys()
         self.counted: set[str] = set()
 
     def update(self, visible: list[PersonTrack], zone, is_staff, now: float) -> list[dict]:

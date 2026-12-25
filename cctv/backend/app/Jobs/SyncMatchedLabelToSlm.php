@@ -83,7 +83,7 @@ class SyncMatchedLabelToSlm implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        $photoEvidenceUrl = url("/api/v1/slm/evidence/label-snapshot/{$label->id}?token={$token}");
+        $photoEvidenceUrl = url("/api/v1/slm/evidence/label-snapshot/{$label->id}");
         $detectedAt = $label->detected_at ?? $label->first_seen_at ?? $label->created_at;
         $packingCompletedAt = $label->packing_completed_at ? $detectedAt : null;
         if ($label->packing_completed_at || config('cctv.auto_sync_packing')) {

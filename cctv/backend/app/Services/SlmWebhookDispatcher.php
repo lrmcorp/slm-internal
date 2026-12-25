@@ -36,12 +36,11 @@ class SlmWebhookDispatcher
             default => $incident->reason ?: "Pemberitahuan operasional dari {$cameraName}.",
         };
 
-        $token = (string) config('cctv.slm_token');
         $evidenceUrl = $incident->snapshot_path
-            ? url("/api/v1/slm/evidence/incident-snapshot/{$incident->id}?token={$token}")
+            ? url("/api/v1/slm/evidence/incident-snapshot/{$incident->id}")
             : null;
         $clipUrl = $incident->clip_path
-            ? url("/api/v1/slm/evidence/incident-clip/{$incident->id}?token={$token}")
+            ? url("/api/v1/slm/evidence/incident-clip/{$incident->id}")
             : null;
 
         $payload = [
@@ -78,9 +77,8 @@ class SlmWebhookDispatcher
         $invoice = $label->field_one ?: 'Tanpa Nomor';
         $customer = $label->field_two ?: 'Tanpa Nama';
 
-        $token = (string) config('cctv.slm_token');
         $evidenceUrl = $label->evidence_path
-            ? url("/api/v1/slm/evidence/label-snapshot/{$label->id}?token={$token}")
+            ? url("/api/v1/slm/evidence/label-snapshot/{$label->id}")
             : null;
 
         $detectedAt = $label->detected_at ?? $label->first_seen_at ?? $label->created_at;

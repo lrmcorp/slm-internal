@@ -214,7 +214,7 @@ class SlmExternalUnhappyPathTest extends TestCase
         ]);
 
         $this->expectException(\RuntimeException::class);
-        $this->expectExceptionMessage('SLM ERP responded with server error HTTP 500');
+        $this->expectExceptionMessage('SLM ERP responded with HTTP 500');
 
         $job->handle();
     }

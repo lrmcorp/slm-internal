@@ -5,7 +5,7 @@ from unittest import mock
 
 import numpy as np
 
-from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, StorefrontCounter, vote_identity
+from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, RecentKeys, StorefrontCounter, vote_identity
 os.environ.setdefault("CCTV_INGEST_TOKEN", "x" * 32)
 import people_worker as pw
 
@@ -146,6 +146,20 @@ class GalleryTest(unittest.TestCase):
         gallery.set_staff([])
         self.assertEqual([], gallery.candidates())
         self.assertFalse(gallery.long_stay(face.key, 60))
+
+
+class SharedCameraTest(unittest.TestCase):
+    def test_same_person_on_two_cameras_is_counted_once(self):
+        from types import SimpleNamespace
+        shared = RecentKeys()
+        zone = [[0, 0], [1, 0], [1, 1], [0, 1]]
+        total = 0
+        for camera in range(2):
+            counter = StorefrontCounter(recent=shared)
+            person = SimpleNamespace(id=f"t{camera}", foot=(0.5, 0.5), height=0.4, person_key="wajah-1", face_checked=True, staff_id=None)
+            for second in range(8):
+                total += len(counter.update([person], zone, lambda _: False, 100 * camera + second))
+        self.assertEqual(total, 1)
 
 
 class WorkerTest(unittest.TestCase):

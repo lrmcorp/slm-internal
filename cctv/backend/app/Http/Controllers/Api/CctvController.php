@@ -150,7 +150,28 @@ class CctvController extends Controller
     {
         $data = $request->validate(['status' => 'required|in:confirmed,dismissed', 'note' => 'nullable|string|max:2000']);
         $incident->update(['status' => $data['status'], 'review_note' => $data['note'] ?? null,
-            'reviewed_by' => $request->user()->id, 'reviewed_at' => now()]);
+            'reviewed_by' => $request->user()->id, 'reviewed_at' => now(), 'resolved_at' => now()]);
+        if ($incident->type === 'label_needs_review' && !empty($incident->metadata['label_id'])) {
+            $label = \App\Models\LabelRecord::find($incident->metadata['label_id']);
+            if ($label) {
+                if ($data['status'] === 'confirmed') {
+                    $label->update([
+                        'review_status' => 'confirmed',
+                        'reviewed_by' => $request->user()->id,
+                        'reviewed_at' => now(),
+                        'review_note' => $data['note'] ?? null,
+                    ]);
+                    app(\App\Services\SlmMatcher::class)->match($label);
+                } elseif ($data['status'] === 'dismissed') {
+                    $label->update([
+                        'review_status' => 'rejected',
+                        'reviewed_by' => $request->user()->id,
+                        'reviewed_at' => now(),
+                        'review_note' => $data['note'] ?? null,
+                    ]);
+                }
+            }
+        }
         return $incident;
     }
 

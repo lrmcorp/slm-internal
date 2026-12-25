@@ -17,6 +17,7 @@ return [
     'wa_phone_number_id' => env('WA_PHONE_NUMBER_ID'),
     'wa_access_token' => env('WA_ACCESS_TOKEN'),
     'wa_template_name' => env('WA_TEMPLATE_NAME'),
+    'wa_image_template_name' => env('WA_IMAGE_TEMPLATE_NAME'),
     'ai_provider' => env('CCTV_AI_PROVIDER', 'gemini'),
     'ai_api_key' => env('CCTV_AI_API_KEY', env('GEMINI_API_KEY')),
     'ai_model' => env('CCTV_AI_MODEL', 'gemini-3.5-flash-lite'),

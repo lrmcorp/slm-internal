@@ -204,7 +204,7 @@ Artisan::command('cctv:speak {camera} {text?} {--channel= : Kanal two-way audio 
 Artisan::command('cctv:auto-sync', function () {
     if (!config('cctv.slm_auto_sync') || !config('cctv.slm_token')
         || !str_starts_with(config('cctv.slm_base_url') ?? '', 'https://') || !config('cctv.slm_sync_path')) return 0;
-    LabelRecord::whereIn('review_status', ['auto_read', 'confirmed'])
+    LabelRecord::whereIn('review_status', ['auto_read', 'auto_verified', 'confirmed'])
         ->where(function ($query) {
             $query->whereIn('slm_sync_status', ['not_ready', 'pending_configuration'])
                 ->orWhere(function ($query) { $query->where('slm_sync_status', 'error')->where('updated_at', '<=', now()->subMinutes(10)); });
@@ -216,7 +216,7 @@ Artisan::command('cctv:auto-sync', function () {
             if ($label->slm_status === 'matched') {
                 if (config('cctv.auto_sync_packing') && !$label->packing_completed_at) {
                     $physicalTime = $label->detected_at ?? $label->first_seen_at ?? $label->created_at ?? now();
-                    $label->update(['packing_completed_at' => $physicalTime, 'review_status' => 'auto_read']);
+                    $label->update(['packing_completed_at' => $physicalTime]);
                 }
                 $label->update(['slm_sync_status'=>'queued', 'slm_sync_error'=>null]);
                 SyncMatchedLabelToSlm::dispatch($label->id);
@@ -396,4 +396,4 @@ Artisan::command('cctv:prune-storage {--days= : Umur retensi foto bukti label da
     return 0;
 })->purpose('Bersihkan berkas foto bukti lama yang sudah melewati masa retensi untuk mencegah disk penuh');
 
-Schedule::command('cctv:prune-storage')->dailyAt('02:00')->withoutOverlapping();
+Schedule::command('cctv:prune-storage')->timezone('Asia/Jakarta')->dailyAt('02:00')->withoutOverlapping();

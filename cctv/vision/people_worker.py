@@ -25,7 +25,7 @@ import requests
 
 from face_id import FaceReader, fetch_models
 from logic import inside
-from people_logic import (FaceGallery, IdleMeter, PersonTracker, ServiceCounter, StorefrontCounter, vote_identity)
+from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, vote_identity)
 from person_detector import PersonDetector
 from runtime import redact, via_relay
 
@@ -95,12 +95,12 @@ class CameraFeed(threading.Thread):
 
 
 class CameraState:
-    def __init__(self, camera_id: int):
+    def __init__(self, camera_id: int, served: RecentKeys | None = None, looked: RecentKeys | None = None):
         self.id = camera_id
         self.zones: list = []
         self.tracker = PersonTracker()
-        self.service = ServiceCounter(min_seconds=number("CCTV_SERVED_SECONDS", 15, 3, 600))
-        self.storefront = StorefrontCounter(min_seconds=number("CCTV_STOREFRONT_SECONDS", 5, 1, 300))
+        self.service = ServiceCounter(min_seconds=number("CCTV_SERVED_SECONDS", 15, 3, 600), recent=served)
+        self.storefront = StorefrontCounter(min_seconds=number("CCTV_STOREFRONT_SECONDS", 5, 1, 300), recent=looked)
         self.thumb = None
         self.last_detect = float("-inf")
         self.crops: dict[str, tuple] = {}
@@ -145,6 +145,8 @@ class PeopleWorker:
         self.interval = 1 / number("CCTV_PEOPLE_FPS", 1, 0.2, 3)
         self.motion_threshold = number("CCTV_IDLE_MOTION", 0.02, 0.001, 0.5)
         self.colleague_seconds = number("CCTV_COLLEAGUE_MINUTES", 45, 5, 600) * 60
+        # Dipakai bersama semua kamera: orang yang sama di dua kamera dihitung satu kali.
+        self.served, self.looked = RecentKeys(), RecentKeys()
         self.gallery = FaceGallery(stay_seconds=number("CCTV_STAFF_STAY_MINUTES", 120, 1, 1440) * 60)
         self.idle = IdleMeter(idle_after=number("CCTV_IDLE_SECONDS", 180, 20, 3600))
         self.cameras: dict[int, CameraState] = {}
@@ -235,19 +237,27 @@ class PeopleWorker:
                 self.outbox.popleft()
         for face in list(self.gallery.candidates()):
             clock, now = datetime.now(timezone.utc), time.monotonic()
-            reply = self.session.post(f"{self.api}/api/ingest/people/candidates", timeout=15, data={
-                "embeddings": json.dumps([[round(float(v), 5) for v in sample] for sample in list(face.samples)]),
-                "first_seen_at": (clock - timedelta(seconds=now - face.first_seen)).isoformat(),
-            }, files={"photo": ("wajah.jpg", face.photo, "image/jpeg")})
-            reply.raise_for_status()
-            face.submitted_id = int(reply.json()["id"])
-            LOG.info("Calon staf dikirim untuk diberi nama")
+            try:
+                self.submit_candidate(face, clock, now)
+            except (requests.RequestException, ValueError, KeyError) as exc:
+                # Nama staf dan zona tetap diperbarui; calon ini dicoba lagi di putaran berikutnya.
+                LOG.warning("Calon staf belum terkirim: %s", type(exc).__name__)
         now = time.monotonic()
         reply = self.session.post(f"{self.api}/api/ingest/people/sync", timeout=15, json={
             "active": active, "faces_ready": self.faces is not None,
             "cameras": [i for i, feed in self.feeds.items() if now - feed.last_frame < 30]})
         reply.raise_for_status()
         return reply.json()
+
+    def submit_candidate(self, face, clock, now: float):
+        reply = self.session.post(f"{self.api}/api/ingest/people/candidates", timeout=15, data={
+            "face_key": face.key,
+            "embeddings": json.dumps([[round(float(v), 5) for v in sample] for sample in list(face.samples)]),
+            "first_seen_at": (clock - timedelta(seconds=now - face.first_seen)).isoformat(),
+        }, files={"photo": ("wajah.jpg", face.photo, "image/jpeg")})
+        reply.raise_for_status()
+        face.submitted_id = int(reply.json()["id"])
+        LOG.info("Calon staf dikirim untuk diberi nama")
 
     def apply(self, data: dict):
         self.staff_roles = {int(p["id"]): p.get("role") for p in data["staff"]}
@@ -261,7 +271,7 @@ class PeopleWorker:
             url = os.getenv(camera["stream_env_key"], "")
             if url:
                 wanted[int(camera["id"])] = via_relay(url)
-                state = self.cameras.setdefault(int(camera["id"]), CameraState(int(camera["id"])))
+                state = self.cameras.setdefault(int(camera["id"]), CameraState(int(camera["id"]), self.served, self.looked))
                 state.zones = camera["zones"] or []
         for camera_id, source in wanted.items():
             feed = self.feeds.get(camera_id)
@@ -287,6 +297,7 @@ class PeopleWorker:
                 self.close_feeds(now)
             if now - last_idle >= 300 or not active:
                 self.collect_idle(now)
+                self.gallery.forget(now)
                 last_idle = now
             if self.pending is not None and self.pending.done():
                 try:
@@ -306,7 +317,7 @@ class PeopleWorker:
                 worked = True
                 try:
                     self.process(self.cameras[camera_id], frame, time.monotonic())
-                except cv2.error as exc:
+                except Exception as exc:  # satu frame rusak tidak boleh mematikan pekerja dan menghapus wajah di RAM
                     LOG.warning("Frame kamera %d dilewati: %s", camera_id, type(exc).__name__)
             self.stop.wait(0.05 if worked else 0.2 if active else 5)
         now = time.monotonic()

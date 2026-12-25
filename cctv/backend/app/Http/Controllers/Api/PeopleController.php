@@ -65,13 +65,21 @@ class PeopleController extends Controller
         $request->merge(['embeddings' => json_decode((string) $request->input('embeddings'), true)]);
         $data = $request->validate([
             'embeddings' => 'required|array|min:1|max:8', 'embeddings.*' => 'required|array|size:128', 'embeddings.*.*' => 'required|numeric|between:-1,1',
-            'first_seen_at' => 'required|date', 'photo' => 'required|image|max:1024',
+            'first_seen_at' => 'required|date', 'photo' => 'required|image|max:1024', 'face_key' => 'nullable|string|max:64',
         ]);
+        // Jawaban yang hilang di jaringan membuat pekerja mengirim ulang; wajah yang sama tidak boleh jadi dua profil.
+        $seen = isset($data['face_key']) ? 'people-candidate:'.$data['face_key'] : null;
+        if ($seen && ($id = Cache::get($seen))) {
+            return response()->json(['id' => $id]);
+        }
         $profile = StaffProfile::create([
             'status' => 'candidate', 'embeddings' => $data['embeddings'],
             'photo_path' => $request->file('photo')->store('cctv/staff', 'local'),
             'first_seen_at' => CarbonImmutable::parse($data['first_seen_at'])->utc(),
         ]);
+        if ($seen) {
+            Cache::put($seen, $profile->id, now()->addDay());
+        }
         SendSlmWebhookNotification::dispatch([
             'event_id' => "cctv_staff_{$profile->id}", 'event_type' => 'staff_candidate', 'severity' => 'info',
             'title' => 'Wajah baru perlu diberi nama',

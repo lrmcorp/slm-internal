@@ -427,6 +427,9 @@ class Worker:
         return self.session.post(f"{self.api}/api/ingest/cameras/{self.camera_id}/{endpoint}", timeout=15, **kwargs)
 
     def post_background(self, endpoint, **kwargs):
+        # Form multipart mengirim True/False sebagai teks "True"/"False", yang ditolak aturan boolean Laravel.
+        if isinstance(kwargs.get("data"), dict):
+            kwargs["data"] = {k: int(v) if isinstance(v, bool) else v for k, v in kwargs["data"].items()}
         return requests.post(f"{self.api}/api/ingest/cameras/{self.camera_id}/{endpoint}",
                              headers={"X-CCTV-Ingest-Token": self.token}, timeout=15, **kwargs)
 

@@ -29,6 +29,11 @@ class AuthController extends Controller
 
     public function logout(Request $request)
     {
+        $data = $request->validate(['device_token' => 'nullable|string|max:4096']);
+        if (!empty($data['device_token'])) {
+            DB::table('device_tokens')->where('user_id', $request->user()->id)
+                ->where('token_hash', hash('sha256', $data['device_token']))->delete();
+        }
         DB::table('api_tokens')->where('token_hash', hash('sha256', $request->bearerToken()))->delete();
         return response()->noContent();
     }

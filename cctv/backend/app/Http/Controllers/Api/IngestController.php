@@ -76,7 +76,7 @@ class IngestController extends Controller
 
         // Dwell time: waktu keberadaan paket di meja packing
         $requestDwell = (int) ($data['dwell_seconds'] ?? 0);
-        $calculatedDwell = $label ? $seen->diffInSeconds($label->first_seen_at) : 0;
+        $calculatedDwell = $label ? (int) $label->first_seen_at->diffInSeconds($seen) : 0;
         $effectiveDwell = max($requestDwell, $calculatedDwell);
 
         if ($label) {

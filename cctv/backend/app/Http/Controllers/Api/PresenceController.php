@@ -57,11 +57,17 @@ class PresenceController extends Controller
     {
         $data=$request->validate(['camera_id'=>'nullable|integer', 'classification'=>'nullable|in:customer,staff,visitor,unclassified',
             'from'=>'nullable|date', 'to'=>'nullable|date|after_or_equal:from']);
+        // Kolom waktu disimpan UTC; batas tanpa jam pada "to" berarti sampai akhir hari itu.
+        $utc = fn ($value) => \Carbon\CarbonImmutable::parse($value, 'Asia/Jakarta');
+        $from = isset($data['from']) ? $utc($data['from'])->utc() : null;
+        $to = isset($data['to']) ? $utc($data['to']) : null;
+        if ($to && $to->format('H:i:s') === '00:00:00') $to = $to->endOfDay();
+        $to = $to?->utc();
         return PresenceTrack::with('camera:id,name,location')
             ->when($data['camera_id'] ?? null, fn ($q,$id)=>$q->where('camera_id',$id))
             ->when($data['classification'] ?? null, fn ($q,$value)=>$q->where('classification',$value))
-            ->when($data['from'] ?? null, fn ($q,$value)=>$q->where('last_seen_at','>=',$value))
-            ->when($data['to'] ?? null, fn ($q,$value)=>$q->where('first_seen_at','<=',$value))
+            ->when($from, fn ($q,$value)=>$q->where('last_seen_at','>=',$value))
+            ->when($to, fn ($q,$value)=>$q->where('first_seen_at','<=',$value))
             ->latest('last_seen_at')->paginate(30);
     }
     public function classify(Request $request, PresenceTrack $track)
