@@ -1,5 +1,5 @@
 name: CCTV · Tes beban AI
-# Hanya membaca: container sementara (0,5 CPU, 384 MB) mengukur deteksi orang pada stream yang sudah aktif di relay.
+# Hanya membaca: container sementara (0,5 CPU, 384 MB) mengukur deteksi orang pada gambar buatan (tidak perlu kamera).
 # Log repo publik: hanya angka beban. Tidak ada gambar, alamat, atau rahasia.
 on:
   push:
@@ -46,7 +46,7 @@ jobs:
           free_mb=$(free -m | awk 'NR==2{print $7}')
           if [ "$free_mb" -lt 700 ]; then echo "RAM tersedia di bawah 700 MB; tes tidak dijalankan"; exit 1; fi
           trap 'docker rm -f cctv-tes-beban >/dev/null 2>&1 || true' EXIT
-          (sleep 25; echo "== Server saat tes berjalan"; ringkas
+          (sleep 18; echo "== Server saat tes berjalan"; ringkas
            docker stats --no-stream --format '{{.Name}} CPU {{.CPUPerc}} RAM {{.MemUsage}}' cctvslm-vision-1 cctvslm-web-1 cctv-tes-beban) &
           timeout -k 5 75 docker run --rm -i --name cctv-tes-beban --pull never --network cctvslm_default \
             --memory 384m --memory-swap 384m --cpus 0.5 --cpu-shares 128 --pids-limit 64 --read-only \
@@ -57,47 +57,30 @@ jobs:
           import cv2
           from person_detector import PersonDetector
           cv2.setNumThreads(1)
-          streams = os.environ.get("STREAMS", "rtsp://go2rtc:8554/ch1401,rtsp://go2rtc:8554/ch1302,rtsp://go2rtc:8554/ch1202").split(",")
+          import numpy as np
           detector = PersonDetector()
-          latest, counts, stop = {}, {}, time.time() + 35
-          def reader(name):
-              cap, last = cv2.VideoCapture(name, cv2.CAP_FFMPEG), 0
-              while time.time() < stop and cap.grab():
-                  counts[name] = counts.get(name, 0) + 1
-                  if time.time() - last >= 1:
-                      ok, frame = cap.retrieve()
-                      if ok:
-                          latest[name], last = frame, time.time()
-              cap.release()
-          start, cpu0 = time.time(), time.process_time()
-          threads = [threading.Thread(target=reader, args=(s,), daemon=True) for s in streams]
-          for t in threads:
-              t.start()
-          cpu_ms, wall_ms = [], []
-          while time.time() < stop:
-              for name in streams:
-                  frame = latest.pop(name, None)
-                  if frame is None:
-                      continue
-                  c, w = time.thread_time(), time.time()
-                  detector.detect(frame)
-                  cpu_ms.append((time.thread_time() - c) * 1000); wall_ms.append((time.time() - w) * 1000)
-              time.sleep(0.05)
-          for t in threads:
-              t.join(3)
-          elapsed = time.time() - start
-          print("== Hasil AI (3 kamera, target 1 gambar/detik per kamera)")
-          for name in streams:
-              print(f"{name.rsplit('/', 1)[-1]}: {counts.get(name, 0) / elapsed:.1f} fps diterima")
-          if cpu_ms:
+          frames = [np.random.default_rng(i).integers(0, 255, (h, w, 3), np.uint8) for i, (h, w) in enumerate([(1080, 960), (288, 352), (288, 352)])]
+          detector.detect(frames[0])
+          for target in (3, 6):
+              cpu_ms, wall_ms, start, cpu0 = [], [], time.time(), time.process_time()
+              for n in range(target * 12):
+                  time.sleep(max(0, start + n / target - time.time()))
+                  c, w = time.process_time(), time.time()
+                  detector.detect(frames[n % 3])
+                  cpu_ms.append((time.process_time() - c) * 1000); wall_ms.append((time.time() - w) * 1000)
+              elapsed = max(12, time.time() - start)
               cpu_ms.sort(); wall_ms.sort(); mid = len(cpu_ms) // 2
-              print(f"deteksi: {len(cpu_ms)} kali, {len(cpu_ms) / elapsed:.1f} gambar/detik (target {len(streams)}); median {cpu_ms[mid]:.0f} ms CPU, {wall_ms[mid]:.0f} ms nyata")
-          print(f"CPU total: {(time.process_time() - cpu0) / elapsed * 100:.0f}% satu inti; RAM puncak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB")
+              print(f"target {target} gambar/detik: tercapai {len(cpu_ms) / elapsed:.1f}; median {cpu_ms[mid]:.0f} ms CPU, {wall_ms[mid]:.0f} ms nyata; CPU {(time.process_time() - cpu0) / elapsed * 100:.0f}% satu inti")
+          print(f"RAM puncak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB")
           PY
           echo "kode selesai: $?"
           wait
           echo "== Server sesudah tes"; ringkas
-          echo "Kamera tersambung/putus dan QR, 12 menit terakhir"
+          echo "== Kamera: status dan sejak kapan (UTC)"
+          docker exec cctvslm-web-1 php artisan tinker --execute='foreach (App\Models\Camera::orderBy("id")->get() as $c) echo "kamera #$c->id: $c->status sejak $c->status_changed_at, gambar terakhir $c->frame_at\n"; foreach (App\Models\Incident::where("type", "camera_offline")->latest("occurred_at")->limit(6)->get() as $i) echo "putus: kamera #$i->camera_id $i->occurred_at, pulih ".($i->resolved_at ?: "belum")."\n";' 2>/dev/null </dev/null || true
+          if timeout 10 tailscale ping -c 2 100.118.114.23 >/dev/null 2>&1 </dev/null; then echo "PC toko: terjangkau"; else echo "PC toko: tidak terjangkau"; fi
+          if timeout 5 bash -c 'exec 3<>/dev/tcp/100.118.114.23/8554' 2>/dev/null </dev/null; then echo "penerus DVR: terbuka"; else echo "penerus DVR: tidak terjangkau"; fi
+          echo "Log kamera 12 menit terakhir"
           docker logs --since 12m cctvslm-vision-1 2>&1 | grep -E "QR 5 menit|tersambung lagi|belum dapat diakses" | grep -v -i "rtsp://" | sed -E 's/\([^)]*\)//g' | tail -5
           docker inspect -f 'vision: {{.State.Status}}, restart {{.RestartCount}}, OOM {{.State.OOMKilled}}' cctvslm-vision-1
           REMOTE
