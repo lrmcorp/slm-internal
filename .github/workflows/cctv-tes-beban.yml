@@ -1,0 +1,103 @@
+name: CCTV · Tes beban AI
+# Hanya membaca: container sementara (0,5 CPU, 384 MB) mengukur deteksi orang pada stream yang sudah aktif di relay.
+# Log repo publik: hanya angka beban. Tidak ada gambar, alamat, atau rahasia.
+on:
+  push:
+    branches: [claude/adoring-meitner-iox0mc]
+    paths: ['.github/workflows/cctv-tes-beban.yml']
+permissions:
+  contents: read
+concurrency:
+  group: cctv-tes-beban
+  cancel-in-progress: false
+jobs:
+  ukur:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: cctv-production
+    steps:
+      - name: Ukur beban di VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/cctv_deploy && chmod 600 ~/.ssh/cctv_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s <<'REMOTE'
+          set -uo pipefail
+          ringkas() {
+            uptime | sed 's/.*load average/load average/'
+            free -m | awk 'NR==2{print "RAM total " $2 " MB, tersedia " $7 " MB"} NR==3{print "Swap terpakai " $3 " MB"}'
+          }
+          echo "== Server sebelum tes"
+          echo "inti CPU: $(nproc)"; ringkas
+          df -h / | awk 'NR==2{print "disk " $2 ", terpakai " $5 ", sisa " $4}'
+          docker stats --no-stream --format '{{.Name}} CPU {{.CPUPerc}} RAM {{.MemUsage}}' $(docker ps --format '{{.Names}}' | grep '^cctvslm-')
+          docker system df --format '{{.Type}}: {{.Size}}, bisa dibersihkan {{.Reclaimable}}'
+          free_mb=$(free -m | awk 'NR==2{print $7}')
+          if [ "$free_mb" -lt 700 ]; then echo "RAM tersedia di bawah 700 MB; tes tidak dijalankan"; exit 1; fi
+          trap 'docker rm -f cctv-tes-beban >/dev/null 2>&1 || true' EXIT
+          (sleep 25; echo "== Server saat tes berjalan"; ringkas
+           docker stats --no-stream --format '{{.Name}} CPU {{.CPUPerc}} RAM {{.MemUsage}}' cctvslm-vision-1 cctvslm-web-1 cctv-tes-beban) &
+          timeout -k 5 75 docker run --rm -i --name cctv-tes-beban --pull never --network cctvslm_default \
+            --memory 384m --memory-swap 384m --cpus 0.5 --cpu-shares 128 --pids-limit 64 --read-only \
+            --entrypoint nice cctvslm-vision:latest -n 15 python - 2>/dev/null <<'PY'
+          import os, sys, threading, time, resource
+          sys.path.insert(0, "/app")
+          os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|threads;1"
+          import cv2
+          from person_detector import PersonDetector
+          cv2.setNumThreads(1)
+          streams = os.environ.get("STREAMS", "rtsp://go2rtc:8554/ch1401,rtsp://go2rtc:8554/ch1302,rtsp://go2rtc:8554/ch1202").split(",")
+          detector = PersonDetector()
+          latest, counts, stop = {}, {}, time.time() + 35
+          def reader(name):
+              cap, last = cv2.VideoCapture(name, cv2.CAP_FFMPEG), 0
+              while time.time() < stop and cap.grab():
+                  counts[name] = counts.get(name, 0) + 1
+                  if time.time() - last >= 1:
+                      ok, frame = cap.retrieve()
+                      if ok:
+                          latest[name], last = frame, time.time()
+              cap.release()
+          start, cpu0 = time.time(), time.process_time()
+          threads = [threading.Thread(target=reader, args=(s,), daemon=True) for s in streams]
+          for t in threads:
+              t.start()
+          cpu_ms, wall_ms = [], []
+          while time.time() < stop:
+              for name in streams:
+                  frame = latest.pop(name, None)
+                  if frame is None:
+                      continue
+                  c, w = time.thread_time(), time.time()
+                  detector.detect(frame)
+                  cpu_ms.append((time.thread_time() - c) * 1000); wall_ms.append((time.time() - w) * 1000)
+              time.sleep(0.05)
+          for t in threads:
+              t.join(3)
+          elapsed = time.time() - start
+          print("== Hasil AI (3 kamera, target 1 gambar/detik per kamera)")
+          for name in streams:
+              print(f"{name.rsplit('/', 1)[-1]}: {counts.get(name, 0) / elapsed:.1f} fps diterima")
+          if cpu_ms:
+              cpu_ms.sort(); wall_ms.sort(); mid = len(cpu_ms) // 2
+              print(f"deteksi: {len(cpu_ms)} kali, {len(cpu_ms) / elapsed:.1f} gambar/detik (target {len(streams)}); median {cpu_ms[mid]:.0f} ms CPU, {wall_ms[mid]:.0f} ms nyata")
+          print(f"CPU total: {(time.process_time() - cpu0) / elapsed * 100:.0f}% satu inti; RAM puncak {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024} MB")
+          PY
+          echo "kode selesai: $?"
+          wait
+          echo "== Server sesudah tes"; ringkas
+          echo "Kamera tersambung/putus dan QR, 12 menit terakhir"
+          docker logs --since 12m cctvslm-vision-1 2>&1 | grep -E "QR 5 menit|tersambung lagi|belum dapat diakses" | grep -v -i "rtsp://" | sed -E 's/\([^)]*\)//g' | tail -5
+          docker inspect -f 'vision: {{.State.Status}}, restart {{.RestartCount}}, OOM {{.State.OOMKilled}}' cctvslm-vision-1
+          REMOTE
