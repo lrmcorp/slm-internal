@@ -122,16 +122,16 @@ class SendIncidentNotification implements ShouldQueue
         foreach ($tokens as $token) {
             // Satu HP yang tokennya mati tidak boleh menahan HP lain.
             try {
-            $response = Http::withToken($oauth)->timeout(10)->post(
-                "https://fcm.googleapis.com/v1/projects/{$project}/messages:send",
-                ['message' => [
-                    'token' => decrypt($token->token_encrypted),
-                    'notification' => ['title' => $title, 'body' => $body],
-                    'data' => ['incident_id' => (string) $incident->id, 'url' => $url],
-                    'android' => ['priority' => 'high'],
-                    'apns' => ['payload' => ['aps' => ['sound' => 'default']]],
-                ]]
-            );
+                $response = Http::withToken($oauth)->timeout(10)->post(
+                    "https://fcm.googleapis.com/v1/projects/{$project}/messages:send",
+                    ['message' => [
+                        'token' => decrypt($token->token_encrypted),
+                        'notification' => ['title' => $title, 'body' => $body],
+                        'data' => ['incident_id' => (string) $incident->id, 'url' => $url],
+                        'android' => ['priority' => 'high'],
+                        'apns' => ['payload' => ['aps' => ['sound' => 'default']]],
+                    ]]
+                );
                 if ($response->status() === 404 || str_contains($response->body(), 'UNREGISTERED')) {
                     DB::table('device_tokens')->where('token_hash', $token->token_hash)->delete();
                 }

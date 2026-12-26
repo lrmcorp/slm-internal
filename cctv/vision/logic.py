@@ -119,7 +119,8 @@ def people_in_zone(people: list[dict], zone: list[list[float]] | None, min_heigh
 def inside(point: tuple[float, float], polygon: list[list[float]]) -> bool:
     if len(polygon) < 3:
         return False
-    x, y = point
+    # Orang yang terpotong tepi gambar punya kaki tepat di tepi, sedangkan zona jarang digambar persis sampai tepi.
+    x, y = min(max(point[0], 0.02), 0.98), min(max(point[1], 0.02), 0.98)
     hit = False
     j = len(polygon) - 1
     for i in range(len(polygon)):

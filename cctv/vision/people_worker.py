@@ -338,6 +338,9 @@ def main():
     for name in (signal.SIGTERM, signal.SIGINT):
         signal.signal(name, lambda *_: worker.stop.set())
     worker.run()
+    # Laporan sudah terkirim. Thread kamera bisa masih di dalam FFmpeg dan membuat proses crash saat keluar biasa.
+    logging.shutdown()
+    os._exit(0)
 
 
 if __name__ == "__main__":

@@ -42,8 +42,10 @@ class PersonDetector:
     def detect(self, frame) -> list[dict]:
         """Orang di frame: [{"box": [x1, y1, x2, y2] (0..1), "score": 0..1}], urut dari yang paling yakin."""
         height, width = frame.shape[:2]
-        ratio = min(INPUT_SIZE / height, INPUT_SIZE / width)
-        resized = cv2.resize(frame, (int(width * ratio), int(height * ratio)), interpolation=cv2.INTER_LINEAR)
+        # Stream DVR memampatkan 16:9 (960x1080, 352x288). Dilebarkan ke 4:3 saja: 16:9 penuh mengecilkan orang yang jauh.
+        shown = max(width, height * 4 / 3)
+        ratio = min(INPUT_SIZE / height, INPUT_SIZE / shown)
+        resized = cv2.resize(frame, (int(shown * ratio), int(height * ratio)), interpolation=cv2.INTER_LINEAR)
         padded = np.full((INPUT_SIZE, INPUT_SIZE, 3), 114, np.uint8)
         padded[:resized.shape[0], :resized.shape[1]] = resized
         blob = cv2.dnn.blobFromImage(padded, 1.0, (INPUT_SIZE, INPUT_SIZE), swapRB=False)
@@ -63,6 +65,6 @@ class PersonDetector:
         result = []
         for index in np.array(picked).flatten():
             x, y, w, h = boxes[index]
-            result.append({"box": [max(0.0, x / width), max(0.0, y / height), min(1.0, (x + w) / width), min(1.0, (y + h) / height)],
+            result.append({"box": [max(0.0, x / shown), max(0.0, y / height), min(1.0, (x + w) / shown), min(1.0, (y + h) / height)],
                            "score": float(scores[index])})
         return sorted(result, key=lambda item: item["score"], reverse=True)
