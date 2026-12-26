@@ -199,6 +199,55 @@ class WorkerTest(unittest.TestCase):
             self.assertGreater(event["seconds"], 380)
             self.assertEqual(moving, event["idle_seconds"] == 0)
 
+    def test_unchanged_picture_is_not_detected_again_but_people_stay_visible(self):
+        w = self.worker(lambda: [person(.5)])
+        state = pw.CameraState(1)
+        state.zones = [{"type": "packing_area", "points": [[0, 0], [1, 0], [1, 1], [0, 1]]}]
+        frame = np.random.default_rng(0).integers(0, 255, (288, 352, 3), np.uint8)
+        for now in range(0, 400, 2):
+            w.process(state, frame, now)
+        self.assertLess(w.detector.detect.call_count, 80)
+        w.collect_idle(400)
+        self.assertGreater(w.outbox[0]["idle_seconds"], 380)
+
+    def test_sharp_frame_is_used_for_detection_and_faces_only(self):
+        faces = mock.Mock(read=mock.Mock(return_value=None))
+        w = self.worker(lambda: [person(.5)], faces)
+        state = pw.CameraState(1)
+        small, sharp = np.zeros((288, 352, 3), np.uint8), np.zeros((1080, 960, 3), np.uint8)
+        w.process(state, small, 0, None, False)
+        faces.read.assert_not_called()
+        w.process(state, np.full_like(small, 200), 2, sharp, False)
+        self.assertIs(sharp, faces.read.call_args[0][0])
+        self.assertIs(sharp, w.detector.detect.call_args[0][0])
+
+    def test_streams_turns_and_fallback_when_the_small_stream_dies(self):
+        self.assertEqual("rtsp://a/Streaming/Channels/1202", pw.small_stream("rtsp://a/Streaming/Channels/1201"))
+        self.assertIsNone(pw.small_stream("rtsp://a/lain"))
+        w = self.worker(lambda: [])
+        state = w.cameras[1] = pw.CameraState(1)
+        feed = w.feeds[1] = mock.Mock(last_frame=100, take=mock.Mock(return_value="kecil"))
+        w.sharp[1] = mock.Mock(take=mock.Mock(return_value="utama"))
+        self.assertEqual(("kecil", "utama", False), w.next_frames(1, 100))
+        state.last_turn = 100
+        self.assertIsNone(w.next_frames(1, 101))
+        state.storefront.anchors["x"] = ((0, 0), 100)
+        self.assertIsNotNone(w.next_frames(1, 101))
+        feed.take.return_value = None
+        self.assertIsNone(w.next_frames(1, 104))
+        self.assertEqual(("utama", None, True), w.next_frames(1, 120))
+
+    def test_cpu_budget_slows_down_and_recovers(self):
+        budget = pw.CpuBudget(0.17, 0, 0)
+        used = 0
+        for now in range(15, 151, 15):
+            used += 15 * 0.4
+            budget.update(now, used)
+        self.assertEqual(2.0, budget.stretch)
+        for now in range(165, 400, 15):
+            budget.update(now, used)
+        self.assertEqual(1.0, budget.stretch)
+
     def test_failed_upload_keeps_events_and_hours_use_wib(self):
         w = self.worker(lambda: [])
         w.model_folder = "/nonexistent"

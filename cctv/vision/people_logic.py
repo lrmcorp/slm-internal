@@ -48,7 +48,7 @@ def body_distance(a_foot, a_height: float, b_foot, b_height: float) -> float:
 
 
 class PersonTracker:
-    def __init__(self, forget_seconds: float = 6.0):
+    def __init__(self, forget_seconds: float = 8.0):
         self.forget_seconds = forget_seconds
         self.tracks: list[PersonTrack] = []
 
@@ -186,7 +186,7 @@ class Meeting:
 class ServiceCounter:
     """Customer dilayani: admin yang dikenal berdekatan dengan orang yang bukan staf minimal 15 detik, di mana pun."""
 
-    def __init__(self, min_seconds: float = 15, distance: float = 1.1, gap_seconds: float = 4,
+    def __init__(self, min_seconds: float = 15, distance: float = 1.1, gap_seconds: float = 6,
                  recent: RecentKeys | None = None):
         self.min_seconds, self.distance, self.gap_seconds = min_seconds, distance, gap_seconds
         self.meetings: dict[tuple, Meeting] = {}
@@ -203,6 +203,10 @@ class ServiceCounter:
                 meeting = self.meetings.setdefault((admin.staff_id, other.id), Meeting(admin.staff_id, other, now, now))
                 meeting.last_near = now
         return self._close(now, is_staff, force=False)
+
+    def pending(self) -> bool:
+        """Ada pertemuan yang belum mencapai batas waktu."""
+        return any(m.last_near - m.started < self.min_seconds for m in self.meetings.values())
 
     def flush(self, now: float, is_staff) -> list[dict]:
         return self._close(now, is_staff, force=True)
@@ -238,7 +242,7 @@ class IdleMeter:
     Orang yang tidak terlihat kamera tidak dihitung menganggur maupun bekerja.
     """
 
-    def __init__(self, idle_after: float = 180, gap_seconds: float = 6):
+    def __init__(self, idle_after: float = 180, gap_seconds: float = 8):
         self.idle_after, self.gap_seconds = idle_after, gap_seconds
         self.states: dict = {}
 
@@ -299,6 +303,10 @@ class StorefrontCounter:
                     done.append({"type": "storefront", "staff_id": None, "seconds": round(now - started),
                                  "verified": track.face_checked, "start": started, "end": now})
         return done
+
+    def pending(self) -> bool:
+        """Ada orang di zona yang belum mencapai batas waktu."""
+        return any(key not in self.counted for key in self.anchors)
 
     def forget(self, alive: set[str]):
         self.anchors = {k: v for k, v in self.anchors.items() if k in alive}
