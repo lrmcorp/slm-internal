@@ -167,8 +167,52 @@ services:
     memswap_limit: ${CCTV_VISION_MEM_LIMIT:-256m}
     cpus: ${CCTV_VISION_CPUS:-1.00}
 
+  # Laporan staf dan customer. Terpisah dari vision: kalau kehabisan RAM/CPU, scan QR tetap jalan.
+  people:
+    logging: *default-logging
+    image: cctvslm-vision:latest
+    pull_policy: never
+    working_dir: /app
+    command: python people_worker.py
+    restart: unless-stopped
+    environment:
+      CCTV_API_BASE: http://web:8000
+      CCTV_INGEST_TOKEN: ${CCTV_INGEST_TOKEN:?isi CCTV_INGEST_TOKEN di .env atau environment stack}
+      CCTV_CAMERA_14_URL: ${CCTV_CAMERA_14_URL:-${CCTV_RTSP_14:-}}
+      CCTV_CAMERA_13_URL: ${CCTV_CAMERA_13_URL:-${CCTV_RTSP_13:-}}
+      CCTV_CAMERA_12_URL: ${CCTV_CAMERA_12_URL:-${CCTV_RTSP_12:-}}
+      CCTV_RTSP_RELAY: ${CCTV_RTSP_RELAY-rtsp://go2rtc:8554}
+      CCTV_PERSON_MIN_CONFIDENCE: ${CCTV_PERSON_MIN_CONFIDENCE:-0.45}
+      CCTV_PEOPLE_ENABLED: ${CCTV_PEOPLE_ENABLED:-true}
+      CCTV_PEOPLE_HOURS: ${CCTV_PEOPLE_HOURS:-07:00-19:00}
+      CCTV_PEOPLE_FPS: ${CCTV_PEOPLE_FPS:-0.5}
+      CCTV_PEOPLE_CPU_PERCENT: ${CCTV_PEOPLE_CPU_PERCENT:-17}
+      CCTV_SERVED_SECONDS: ${CCTV_SERVED_SECONDS:-15}
+      CCTV_STOREFRONT_SECONDS: ${CCTV_STOREFRONT_SECONDS:-5}
+      CCTV_IDLE_SECONDS: ${CCTV_IDLE_SECONDS:-180}
+      CCTV_IDLE_MOTION: ${CCTV_IDLE_MOTION:-0.02}
+      CCTV_STAFF_STAY_MINUTES: ${CCTV_STAFF_STAY_MINUTES:-120}
+      CCTV_COLLEAGUE_MINUTES: ${CCTV_COLLEAGUE_MINUTES:-45}
+      CCTV_FACE_MIN_WIDTH: ${CCTV_FACE_MIN_WIDTH:-40}
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MALLOC_ARENA_MAX: "2"
+    volumes:
+      # Hanya berkas model, tidak ada gambar.
+      - cctv_face_models:/var/lib/cctv-faces
+    depends_on:
+      - vision
+      - web
+      - go2rtc
+    mem_limit: ${CCTV_PEOPLE_MEM_LIMIT:-448m}
+    memswap_limit: ${CCTV_PEOPLE_MEM_LIMIT:-448m}
+    cpus: ${CCTV_PEOPLE_CPUS:-0.35}
+    cpu_shares: 256
+    stop_grace_period: 15s
+
 # Nama volume tetap sama dengan stack lama (cctvslm_cctv_*), jadi data dan bukti lama ikut terbawa.
 volumes:
+  cctv_face_models:
   cctv_database:
   cctv_storage:
   cctv_spool_1:

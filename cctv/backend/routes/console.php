@@ -67,7 +67,8 @@ Artisan::command('cctv:check-health', function (IncidentNotifier $notifier) {
     // tidak dicatat sebagai kamera/worker offline; hanya putus yang berlangsung lebih lama dari ini.
     $grace = max(60, (int) config('cctv.offline_grace_seconds', 180));
     foreach (Camera::whereNotNull('last_seen_at')->get() as $camera) {
-        $offlineSince = $camera->status_changed_at ?? $camera->last_seen_at;
+        // last_seen_at ikut diperbarui heartbeat "offline", jadi tidak bisa dipakai menghitung lamanya terputus.
+        $offlineSince = $camera->status_changed_at ?? $camera->frame_at ?? $camera->created_at;
         $type = $camera->last_seen_at->lt(now()->subSeconds($grace)) ? 'worker_offline'
             : ($camera->status === 'online' || $offlineSince->gt(now()->subSeconds($grace)) ? null : 'camera_offline');
         if (!$type || Incident::where('camera_id', $camera->id)->where('type', $type)
@@ -145,6 +146,19 @@ Artisan::command('cctv:sync-matched-labels', function () {
     return 0;
 })->purpose('Ulangi pengiriman catatan label yang sudah cocok ke SLM');
 
+Artisan::command('cctv:people-daily', function (\App\Services\PeopleReport $report) {
+    $today = \Carbon\CarbonImmutable::now('Asia/Jakarta');
+    $data = $report->build($today, $today);
+    if ($data['has_events']) {
+        \App\Jobs\SendSlmWebhookNotification::dispatch([
+            'event_id' => 'cctv_people_'.$today->toDateString(), 'event_type' => 'people_daily_report', 'severity' => 'info',
+            'title' => 'Laporan CCTV hari ini', 'occurred_at' => now()->toIso8601String(), 'data' => $data,
+        ])->onQueue('alerts');
+    }
+    return 0;
+})->purpose('Kirim ringkasan customer dilayani, waktu menganggur, dan pengunjung depan toko ke Owner di MKR');
+Schedule::command('cctv:people-daily')->timezone('Asia/Jakarta')->dailyAt('19:10')->withoutOverlapping();
+
 Schedule::command('cctv:check-health')->everyMinute()->withoutOverlapping();
 
 Artisan::command('cctv:check-presence', function (\App\Services\PresenceMonitor $monitor, IncidentNotifier $notifier) {
@@ -190,7 +204,7 @@ Artisan::command('cctv:speak {camera} {text?} {--channel= : Kanal two-way audio 
 Artisan::command('cctv:auto-sync', function () {
     if (!config('cctv.slm_auto_sync') || !config('cctv.slm_token')
         || !str_starts_with(config('cctv.slm_base_url') ?? '', 'https://') || !config('cctv.slm_sync_path')) return 0;
-    LabelRecord::whereIn('review_status', ['auto_read', 'confirmed'])
+    LabelRecord::whereIn('review_status', ['auto_read', 'auto_verified', 'confirmed'])
         ->where(function ($query) {
             $query->whereIn('slm_sync_status', ['not_ready', 'pending_configuration'])
                 ->orWhere(function ($query) { $query->where('slm_sync_status', 'error')->where('updated_at', '<=', now()->subMinutes(10)); });
@@ -202,7 +216,7 @@ Artisan::command('cctv:auto-sync', function () {
             if ($label->slm_status === 'matched') {
                 if (config('cctv.auto_sync_packing') && !$label->packing_completed_at) {
                     $physicalTime = $label->detected_at ?? $label->first_seen_at ?? $label->created_at ?? now();
-                    $label->update(['packing_completed_at' => $physicalTime, 'review_status' => 'auto_read']);
+                    $label->update(['packing_completed_at' => $physicalTime]);
                 }
                 $label->update(['slm_sync_status'=>'queued', 'slm_sync_error'=>null]);
                 SyncMatchedLabelToSlm::dispatch($label->id);
@@ -359,6 +373,17 @@ Artisan::command('cctv:prune-storage {--days= : Umur retensi foto bukti label da
             }
         });
 
+    // 4. Calon staf yang tidak diberi nama, dan catatan harian lama
+    if (!$dryRun) {
+        \App\Models\StaffProfile::where('status', 'candidate')
+            ->where('created_at', '<', now()->subDays((int) config('cctv.retention_candidate_days', 7)))
+            ->get()->each(function ($profile) {
+                \App\Models\PeopleEvent::where('staff_profile_id', $profile->id)->delete();
+                $profile->delete();
+            });
+        \App\Models\PeopleEvent::where('started_at', '<', now()->subDays((int) config('cctv.retention_people_days', 400)))->delete();
+    }
+
     $mbFreed = round($bytesFreed / (1024 * 1024), 2);
     $this->info("Pembersihan selesai!" . ($dryRun ? ' (Simulasi selesai, tidak ada berkas yang dihapus)' : ''));
     $this->table(['Kategori', 'Jumlah Diproses', 'Estimasi Ruang Dibebaskan'], [
@@ -371,4 +396,4 @@ Artisan::command('cctv:prune-storage {--days= : Umur retensi foto bukti label da
     return 0;
 })->purpose('Bersihkan berkas foto bukti lama yang sudah melewati masa retensi untuk mencegah disk penuh');
 
-Schedule::command('cctv:prune-storage')->dailyAt('02:00')->withoutOverlapping();
+Schedule::command('cctv:prune-storage')->timezone('Asia/Jakarta')->dailyAt('02:00')->withoutOverlapping();

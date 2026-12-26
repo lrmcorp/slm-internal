@@ -6,7 +6,7 @@ import { InventoryError } from "./errors";
 import { hasRealName, round2 } from "./math";
 import { DEFAULT_UNIT } from "./config";
 import { createOpname, type InventoryActor } from "./service";
-import { costFromRmb, getRmbRate } from "./pricing";
+import { costFromRmb, getCbmRate, getRmbRate } from "./pricing";
 
 /**
  * Import hasil stock opname dari file Excel template "Stock Opname Aneka Jaya".
@@ -280,20 +280,22 @@ export async function importOpnameWorkbook(parsed: ParsedOpnameWorkbook, options
           ...(r.unit ? { unit: r.unit } : {}),
           // modal/harga 0 atau kosong tidak menimpa data yang sudah ada
           // modal dari RMB dihitung ulang di bawah agar biaya tambahan barang ikut terhitung
-          ...(r.priceRmb == null || !rate ? (r.costPrice ? { costPrice: r.costPrice } : {}) : {}),
+          ...(!r.priceRmb || !rate ? (r.costPrice ? { costPrice: r.costPrice } : {}) : {}),
           ...(r.unitsPerKoli ? { unitsPerKoli: r.unitsPerKoli } : {}),
-          ...(r.priceRmb != null ? { priceRmb: r.priceRmb } : {}),
+          ...(r.priceRmb ? { priceRmb: r.priceRmb } : {}),
           ...(r.sellingPrice ? { sellingPrice: r.sellingPrice } : {})
         }
       });
     }
   }
 
-  const rmbSkus = parsed.rows.filter((r) => r.priceRmb != null).map((r) => r.sku);
+  // Barang lama hanya dihitung ulang bila "perbarui master" dipilih. Rumusnya sama dengan Harga & Kurs (termasuk ongkir CBM).
+  const rmbSkus = parsed.rows.filter((r) => r.priceRmb && (options.updateMaster || !existing.has(r.sku))).map((r) => r.sku);
   if (rate && rmbSkus.length) {
+    const { rate: cbmRate } = await getCbmRate();
     await prisma.$executeRaw`
-      UPDATE "InventoryProduct" SET "costPrice" = ROUND("priceRmb" * ${rate}::numeric + "extraCostIdr", 2), "updatedAt" = NOW()
-      WHERE "priceRmb" IS NOT NULL AND "sku" = ANY(${rmbSkus})`;
+      UPDATE "InventoryProduct" SET "costPrice" = ROUND("priceRmb" * ${rate}::numeric + COALESCE("cbmPerUnit", 0) * COALESCE("cbmRateIdr", ${cbmRate ?? 0}::numeric) + "extraCostIdr", 2), "updatedAt" = NOW()
+      WHERE "priceRmb" > 0 AND "sku" = ANY(${rmbSkus})`;
   }
 
   // 2) Stock opname per lokasi, dipecah per 250 barang. idempotencyKey berbasis hash file

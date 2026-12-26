@@ -77,9 +77,8 @@ class SlmExternalController extends Controller
             ], 404);
         }
 
-        $token = (string) config('cctv.slm_token');
         $evidenceUrl = $label->evidence_path
-            ? url("/api/v1/slm/evidence/label-snapshot/{$label->id}?token={$token}")
+            ? url("/api/v1/slm/evidence/label-snapshot/{$label->id}")
             : null;
 
         return response()->json([
@@ -123,8 +122,7 @@ class SlmExternalController extends Controller
 
         $incidents = $query->take($limit)->get();
 
-        $token = (string) config('cctv.slm_token');
-        $events = $incidents->map(function ($incident) use ($token) {
+        $events = $incidents->map(function ($incident) {
             $cam = $incident->camera;
             $camName = $cam?->name ?? 'Meja Packing';
             $sev = match ($incident->type) {
@@ -133,10 +131,10 @@ class SlmExternalController extends Controller
                 default => 'info',
             };
             $evidenceUrl = $incident->snapshot_path
-                ? url("/api/v1/slm/evidence/incident-snapshot/{$incident->id}?token={$token}")
+                ? url("/api/v1/slm/evidence/incident-snapshot/{$incident->id}")
                 : null;
             $clipUrl = $incident->clip_path
-                ? url("/api/v1/slm/evidence/incident-clip/{$incident->id}?token={$token}")
+                ? url("/api/v1/slm/evidence/incident-clip/{$incident->id}")
                 : null;
 
             return [
@@ -144,7 +142,7 @@ class SlmExternalController extends Controller
                 'event_type' => $incident->type === 'person_absent' ? 'desk_empty' : $incident->type,
                 'severity' => $sev,
                 'title' => match ($incident->type) {
-                    'anomaly' => "Anomali Meja Packing ({$camName})",
+                    'anomaly' => "Perlu Dicek: Area Packing ({$camName})",
                     'camera_offline' => "Kamera CCTV Offline ({$camName})",
                     'person_absent' => "Meja Packing Kosong ({$camName})",
                     default => "Kejadian CCTV ({$camName})",
@@ -178,10 +176,10 @@ class SlmExternalController extends Controller
             }
             $labels = $packingQuery->take($limit)->get();
 
-            $packingEvents = $labels->map(function ($label) use ($token) {
+            $packingEvents = $labels->map(function ($label) {
                 $cam = $label->camera;
                 $evidenceUrl = $label->evidence_path
-                    ? url("/api/v1/slm/evidence/label-snapshot/{$label->id}?token={$token}")
+                    ? url("/api/v1/slm/evidence/label-snapshot/{$label->id}")
                     : null;
                 $detectedAt = $label->detected_at ?? $label->first_seen_at ?? $label->created_at;
                 $packingTime = ($label->packing_completed_by === null && $detectedAt)

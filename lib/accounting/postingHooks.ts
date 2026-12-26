@@ -151,7 +151,9 @@ export async function reverseExpenseJournal(
   });
   if (!expense || !expense.journalEntryId) return null;
 
-  const reversal = await reverseJournalEntry(expense.journalEntryId, actor, reason);
+  // Jurnal yang sudah dibalik manual dari menu Akuntansi tidak dibalik lagi.
+  const journal = await prisma.journalEntry.findUnique({ where: { id: expense.journalEntryId }, select: { status: true } });
+  const reversal = !journal || journal.status === "POSTED" ? await reverseJournalEntry(expense.journalEntryId, actor, reason) : null;
 
   await prisma.expenseRecord.update({
     where: { id: expense.id },
@@ -161,6 +163,18 @@ export async function reverseExpenseJournal(
   });
 
   return reversal;
+}
+
+/** Pengeluaran diedit: jurnal lama dibalik lalu diposting ulang sesuai isi terbaru. */
+export async function repostExpenseJournal(expenseId: string, reason: string, actor: { id: string; name: string; role: Role }) {
+  const expense = await prisma.expenseRecord.findUnique({ where: { id: expenseId }, select: { journalEntryId: true } });
+  if (expense?.journalEntryId) {
+    await reverseExpenseJournal(expenseId, reason, actor);
+    await prisma.journalEntry.updateMany({ where: { id: expense.journalEntryId }, data: { sourceId: `${expenseId}:sebelum-edit-${Date.now()}` } });
+    // "unposted" membuatnya muncul di daftar rekonsiliasi bila posting ulang di bawah gagal.
+    await prisma.expenseRecord.update({ where: { id: expenseId }, data: { postingStatus: "unposted", journalEntryId: null } });
+  }
+  return postExpenseJournal(expenseId, actor);
 }
 
 /**

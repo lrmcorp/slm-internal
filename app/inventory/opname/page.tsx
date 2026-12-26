@@ -18,7 +18,7 @@ export default async function OpnamePage({ searchParams }: { searchParams: Promi
   return (
     <AppShell>
       <InventoryHeader title="Stock Opname" description={<>Hitung fisik barang, lalu isi jumlah sebenarnya. Stok sistem akan <b>diganti</b> dengan hasil hitung, dan selisihnya tercatat di kartu stok.</>} />
-      {can(access, "inventory.opname") && <AddPanel label="Buat Stock Opname"><InventoryDocumentForm mode="opname" canSetKoli={can(access, "inventory.master")} locations={locations} products={products} /></AddPanel>}
+      {can(access, "inventory.opname") && <AddPanel label="Buat Stock Opname"><InventoryDocumentForm mode="opname" locations={locations} products={products} /></AddPanel>}
       <div className="aj-surface overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">

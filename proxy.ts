@@ -60,7 +60,7 @@ function outsideAccessHours(request: NextRequest) {
   try {
     const session = readSessionToken(request.cookies.get(LOCAL_SESSION_COOKIE)?.value);
     // Token lama tanpa role diperiksa di server (getCurrentUser) memakai role dari database.
-    return Boolean(session?.role) && !withinAccessHours(session!.role);
+    return Boolean(session?.role) && !(session!.roles ?? [session!.role]).some((role) => withinAccessHours(role));
   } catch {
     return false;
   }

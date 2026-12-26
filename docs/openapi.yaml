@@ -3723,6 +3723,29 @@ paths:
       responses:
         "200":
           description: Nama tersimpan
+  /api/cctv/staff/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      summary: Owner memberi nama dan bagian pada wajah dari CCTV. Nama yang sudah ada digabung.
+      responses:
+        "200":
+          description: Tersimpan
+        "403":
+          description: Bukan Owner
+    delete:
+      summary: Owner menghapus wajah, foto, dan catatan staf di server CCTV.
+      responses:
+        "200":
+          description: Terhapus
+  /api/cctv/staff/{id}/photo:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: Foto wajah staf atau calon staf. Khusus Owner.
+      responses:
+        "200":
+          description: Gambar
   /api/cctv/evidence:
     get:
       summary: Ambil bukti foto/video CCTV berdasarkan transaksi atau packing

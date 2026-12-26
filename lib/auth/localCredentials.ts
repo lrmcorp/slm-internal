@@ -108,7 +108,7 @@ export async function loginWithPassword(input: unknown) {
       lastLoginAt: new Date()
     }
   });
-  await setLocalSessionCookie(user.externalId, user.role);
+  await setLocalSessionCookie(user.externalId, user.role, user.extraRoles ?? []);
   await recordLoginAudit(user);
 
   return {

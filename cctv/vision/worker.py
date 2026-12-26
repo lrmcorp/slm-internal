@@ -192,7 +192,18 @@ def qr_stats_snapshot_and_reset() -> dict:
     return snapshot
 
 
+def _scan_qr(detector, frame) -> tuple[bool, list[str]]:
+    found, values, _, _ = detector.detectAndDecodeMulti(frame)
+    if not found:
+        value, points, _ = detector.detectAndDecode(frame)
+        values = [value] if value else []
+        found = points is not None
+    return bool(found), [v.strip() for v in values if v and v.strip()]
+
+
 def ocr(frame) -> dict | None:
+    # DVR "1080P Lite" mengirim gambar 16:9 sebagai 960x1080, jadi QR tampak gepeng.
+    squeezed = frame.shape[1] < 1.2 * frame.shape[0]
     crop = os.getenv("CCTV_LABEL_ROI")
     if crop:
         x, y, w, h = json.loads(crop)
@@ -203,14 +214,12 @@ def ocr(frame) -> dict | None:
     # Model 1: Local High-Speed OpenCV QR Detector
     _count_qr("dipindai")
     detector = cv2.QRCodeDetector()
-    found, values, _, _ = detector.detectAndDecodeMulti(frame)
-    if not found:
-        value, points, _ = detector.detectAndDecode(frame)
-        values = [value] if value else []
-        found = points is not None
+    found, detected = _scan_qr(detector, frame)
+    if not detected and squeezed:
+        found_wide, detected = _scan_qr(detector, cv2.resize(frame, None, fx=2, fy=1, interpolation=cv2.INTER_LINEAR))
+        found = found or found_wide
     if found:
         _count_qr("qr_terlihat")
-    detected = [v.strip() for v in values if v and v.strip()]
     if detected:
         _count_qr("terbaca")
     parsed_candidates = []
@@ -427,6 +436,9 @@ class Worker:
         return self.session.post(f"{self.api}/api/ingest/cameras/{self.camera_id}/{endpoint}", timeout=15, **kwargs)
 
     def post_background(self, endpoint, **kwargs):
+        # Form multipart mengirim True/False sebagai teks "True"/"False", yang ditolak aturan boolean Laravel.
+        if isinstance(kwargs.get("data"), dict):
+            kwargs["data"] = {k: int(v) if isinstance(v, bool) else v for k, v in kwargs["data"].items()}
         return requests.post(f"{self.api}/api/ingest/cameras/{self.camera_id}/{endpoint}",
                              headers={"X-CCTV-Ingest-Token": self.token}, timeout=15, **kwargs)
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
+import { assertPeriodOpen } from "@/lib/accounting/periodStore";
 import type { LoanType, LoanStatus, Prisma } from "@prisma/client";
 import type { LoanRepaymentInput, AdvanceSettlementInput } from "@/lib/validation/sdmSchema";
 import { recordAudit } from "@/lib/audit/store";
@@ -271,13 +272,27 @@ export async function getEmployeeLedger(employeeId: string, loanType: LoanType =
   };
 }
 
+/** Kunci baris selama transaksi, supaya dua permintaan bersamaan tidak memakai sisa yang sama. */
+async function lockLoan(tx: Prisma.TransactionClient, id: string) {
+  await tx.$queryRaw`SELECT "id" FROM "EmployeeLoan" WHERE "id" = ${id} FOR UPDATE`;
+}
+
+/** Kasbon/uang muka dari pengeluaran yang belum disetujui belum benar-benar cair. */
+function assertDisbursed(loan: { expenseRecord?: { approvalStatus: string } | null }) {
+  if (loan.expenseRecord && loan.expenseRecord.approvalStatus !== "approved") throw new Error("Pengeluaran asalnya belum disetujui, jadi belum bisa dilunasi.");
+}
+
 export async function recordLoanRepayment(input: LoanRepaymentInput, actor: { id: string; name: string; role: Role }) {
+  await assertPeriodOpen(input.paymentDate);
   const result = await prisma.$transaction(async (tx) => {
+    await lockLoan(tx, input.loanId);
     const loan = await tx.employeeLoan.findUnique({
       where: { id: input.loanId },
-      include: { employee: true }
+      include: { employee: true, expenseRecord: { select: { approvalStatus: true } } }
     });
     if (!loan) throw new Error("Data kasbon/pinjaman tidak ditemukan.");
+    if (loan.loanType === "UANG_MUKA") throw new Error("Uang muka operasional diselesaikan lewat pertanggungjawaban, bukan pelunasan.");
+    assertDisbursed(loan);
     if (loan.status !== "ACTIVE") throw new Error("Pinjaman ini sudah tidak berstatus aktif atau sudah lunas.");
 
     const remainingNum = Number(loan.remainingAmount);
@@ -340,14 +355,17 @@ export async function recordLoanRepayment(input: LoanRepaymentInput, actor: { id
 }
 
 export async function recordAdvanceSettlement(input: AdvanceSettlementInput, actor: { id: string; name: string; role: Role }) {
+  await assertPeriodOpen(input.settlementDate);
   const result = await prisma.$transaction(async (tx) => {
+    await lockLoan(tx, input.loanId);
     const loan = await tx.employeeLoan.findUnique({
       where: { id: input.loanId },
-      include: { employee: true }
+      include: { employee: true, expenseRecord: { select: { approvalStatus: true } } }
     });
     if (!loan) throw new Error("Data uang muka operasional tidak ditemukan.");
     if (loan.loanType !== "UANG_MUKA") throw new Error("Hanya uang muka operasional yang memerlukan tindakan pertanggungjawaban.");
     if (loan.status !== "ACTIVE") throw new Error("Uang muka ini sudah diselesaikan.");
+    assertDisbursed(loan);
 
     const originalLoanAmount = Number(loan.amount);
     if (input.actualExpenseAmount < originalLoanAmount) {

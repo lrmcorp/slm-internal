@@ -184,6 +184,7 @@
                         <option value="store_boundary">Batas toko / area dalam</option>
                         <option value="danger_zone">Danger zone</option>
                         <option value="packing_area">Area packing yang terlihat</option>
+                        <option value="storefront_zone">Depan toko (hitung orang yang melihat toko)</option>
                         <option value="box_area">Area asal barang</option>
                         <option value="packing_route">Jalur pengemasan</option>
                     </select>
@@ -259,9 +260,10 @@
         packing_area: '#16b977',
         box_area: '#ffbf00',
         packing_route: '#9063df',
-        restricted_zone: '#ff6d00'
+        restricted_zone: '#ff6d00',
+        storefront_zone: '#e91e8c'
     };
-    const zones = {restricted_zone:[], store_boundary:[], danger_zone:[], packing_area:[], box_area:[], packing_route:[]};
+    const zones = {restricted_zone:[], store_boundary:[], danger_zone:[], packing_area:[], box_area:[], packing_route:[], storefront_zone:[]};
     for (const zone of @json($camera->zones ?? [])) {
         zones[zone.type] = zone.points;
     }

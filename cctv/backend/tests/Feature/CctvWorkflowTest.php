@@ -391,7 +391,7 @@ class CctvWorkflowTest extends TestCase
             && $request['invoice_number'] === '061026-23'
             && $request['customer_name'] === 'TK HANSEL ASK'
             && str_contains($request['evidence_url'], '/api/v1/slm/evidence/label-snapshot/'.$label->id)
-            && str_contains($request['evidence_url'], 'token=test-token')
+            && !str_contains($request['evidence_url'], 'token=')
             && $request['dashboard_url'] === 'https://cctv.example.test/labels/'.$label->id);
     }
 

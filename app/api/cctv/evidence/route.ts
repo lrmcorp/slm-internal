@@ -1,6 +1,7 @@
 import { cctvEnabled, requestHost } from "@/lib/features";
 import { NextRequest, NextResponse } from "next/server";
 import { CCTV_BASE_URL, CCTV_TOKEN, matchesToken } from "@/lib/cctv/client";
+import { can } from "@/lib/auth/roles";
 import { getCurrentUser } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
@@ -42,6 +43,13 @@ export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const labelId = searchParams.get("labelId");
   const urlParam = searchParams.get("url");
+  if (!isTokenValid) {
+    const isIncident = Boolean(urlParam?.includes("incident-"));
+    const allowed = isIncident
+      ? can(user, "audit.view") || can(user, "reports.view")
+      : can(user, "do.view") || can(user, "penjualan.create") || can(user, "audit.view") || can(user, "reports.view");
+    if (!allowed) return new NextResponse("Forbidden", { status: 403 });
+  }
 
   if (!labelId && !urlParam) {
     return NextResponse.json(
@@ -69,9 +77,9 @@ export async function GET(req: NextRequest) {
         )}`;
       } else {
         upstreamUrl = `${baseClean}${trimmed}`;
-        if (!upstreamUrl.includes("token=")) {
-          upstreamUrl += `${trimmed.includes("?") ? "&" : "?"}token=${encodeURIComponent(CCTV_TOKEN)}`;
-        }
+        const withKey = new URL(upstreamUrl);
+        withKey.searchParams.set("token", CCTV_TOKEN);
+        upstreamUrl = withKey.toString();
       }
     } else {
       // 2. URL absolut
@@ -95,9 +103,7 @@ export async function GET(req: NextRequest) {
           // Ganti origin dengan CCTV_BASE_URL internal
           parsed.protocol = new URL(CCTV_BASE_URL).protocol;
           parsed.host = new URL(CCTV_BASE_URL).host;
-          if (!parsed.searchParams.has("token")) {
-            parsed.searchParams.set("token", CCTV_TOKEN);
-          }
+          parsed.searchParams.set("token", CCTV_TOKEN);
           upstreamUrl = parsed.toString();
         }
       } catch {

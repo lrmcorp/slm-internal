@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeAll, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/audit/store", () => ({ recordAudit: vi.fn() }));
 
 import { prisma } from "@/lib/db/prisma";
 import { ensureStandardAccounts, getAccountByCode } from "@/lib/accounting/accountStore";

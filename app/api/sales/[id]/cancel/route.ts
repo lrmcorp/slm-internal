@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { can } from "@/lib/auth/roles";
 import { getCurrentRole, getCurrentUser } from "@/lib/auth/session";
+import { canOpenSaleInHistory } from "@/lib/sales/access";
 import { cancelSalesRecord, getSalesRecord } from "@/lib/sales/store";
 import { cancelMjInvoiceFromSlm } from "@/lib/integrations/mj/service";
 
@@ -19,6 +20,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     // Transaksi dari MJ: dibatalkan lewat jalur integrasi (stok, invoice, tempo, jurnal); MJ ikut membatalkan saat sinkron.
     const sale = await getSalesRecord(id);
+    if (sale && !(await canOpenSaleInHistory(await getCurrentUser(), sale))) {
+      return NextResponse.json({ success: false, message: "Nota ini sudah lewat periode Admin. Minta Super Admin yang membatalkan." }, { status: 403 });
+    }
     if (sale?.source === "MJ") {
       const user = await getCurrentUser();
       await cancelMjInvoiceFromSlm(id, parsed.data.reason, { id: user.id, name: user.name, role: user.role });

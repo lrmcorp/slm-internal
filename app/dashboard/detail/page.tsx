@@ -33,9 +33,10 @@ export default async function DashboardProfitDetailPage({
   const role = primaryRole(access);
   // Khusus OWNER, ADMIN, FINANCE yang berwenang melihat breakdown profitabilitas
   if (
-    !can(access, "settings.profit.manage") &&
-    !can(access, "reports.finance_view") &&
-    role !== "OWNER"
+    role === "SUPERVISOR" ||
+    (!can(access, "settings.profit.manage") &&
+      !can(access, "reports.finance_view") &&
+      role !== "OWNER")
   ) {
     redirect("/dashboard");
   }

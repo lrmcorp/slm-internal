@@ -24,7 +24,12 @@ export async function GET(request: Request) {
 
   try {
     const returns = await listSalesReturns({ status, salesRecordId, keyword });
-    return NextResponse.json({ success: true, data: returns });
+    if (can(user, "accounting.view")) return NextResponse.json({ success: true, data: returns });
+    // Harga modal dan jurnal hanya untuk yang berwenang di akuntansi.
+    const data = returns.map(({ journalEntry: _journal, totalCostPrice: _cogs, ...row }: any) => ({
+      ...row, items: row.items?.map(({ unitCostPrice: _unit, totalCostPrice: _total, ...item }: any) => item)
+    }));
+    return NextResponse.json({ success: true, data });
   } catch (error) {
     return NextResponse.json(
       { success: false, message: error instanceof Error ? error.message : "Gagal memuat Retur Penjualan." },

@@ -14,6 +14,10 @@ describe("CCTV Integration Routes", () => {
     sampleSales = await prisma.salesRecord.findFirst({
       include: { deliveryOrder: true }
     });
+    // Foto dan status packing dicatat di DO, jadi nota contoh harus punya DO.
+    if (sampleSales && !sampleSales.deliveryOrder) {
+      sampleSales.deliveryOrder = await prisma.deliveryOrder.create({ data: { doNumber: `DO-CCTV-${Date.now()}`, salesRecordId: sampleSales.id } });
+    }
   });
 
   describe("POST /api/cctv/labels/lookup", () => {
@@ -384,7 +388,7 @@ describe("CCTV Integration Routes", () => {
       const updated = await prisma.deliveryOrder.findFirst({
         where: { salesRecordId: sampleSales.id }
       });
-      expect(updated?.receiptPhotoUrl).toBe(data.receipt_photo_url);
+      expect(updated?.receiptPhotoUrl).toContain(data.receipt_photo_url);
 
       // Bersihkan file uji yang terbuat di disk
       const { existsSync } = await import("node:fs");

@@ -9,7 +9,7 @@ import { withoutCost } from "@/lib/inventory/costFields";
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const access = await getCurrentRole();
   const role = primaryRole(access);
-  if (!canListProducts(role)) return NextResponse.json({ success: false, message: "Tidak punya akses melihat produk." }, { status: 403 });
+  if (!canListProducts(access)) return NextResponse.json({ success: false, message: "Tidak punya akses melihat produk." }, { status: 403 });
   const { id } = await params;
   const response = await getProduct(id);
   // Harga modal hanya untuk role yang mengurus master barang / barang masuk, sama dengan modul inventory.

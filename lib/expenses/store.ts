@@ -8,6 +8,8 @@ import { recordAudit } from "@/lib/audit/store";
 import { getCurrentUser } from "@/lib/auth/session";
 import { findTipe, rekeningForTipe } from "@/lib/business/masterData";
 import { jakartaDateKey } from "@/lib/date/jakarta";
+import { assertPeriodOpen } from "@/lib/accounting/periodStore";
+import { repostExpenseJournal, reverseExpenseJournal } from "@/lib/accounting/postingHooks";
 
 type ExpenseRecordRow = Prisma.ExpenseRecordGetPayload<object>;
 export type ExpenseRecordFilters = {
@@ -18,6 +20,8 @@ export type ExpenseRecordFilters = {
   rekening?: string;
   approvalStatus?: string;
   erpSyncStatus?: string;
+  /** Untuk user tanpa izin melihat gaji. */
+  excludeSalary?: boolean;
 };
 export type PaginatedExpenseRecords = {
   data: Expense[];
@@ -54,6 +58,7 @@ function buildExpenseWhere(filters: ExpenseRecordFilters): Prisma.ExpenseRecordW
   }
   if (filters.approvalStatus) where.approvalStatus = filters.approvalStatus;
   if (filters.erpSyncStatus) where.erpSyncStatus = filters.erpSyncStatus;
+  if (filters.excludeSalary) where.categoryCode = { not: "salary" };
   const keyword = filters.keyword?.trim();
   if (keyword) {
     const keywordOr: Prisma.ExpenseRecordWhereInput[] = [
@@ -85,6 +90,7 @@ export function toExpense(row: ExpenseRecordRow): Expense {
     categoryCode: (row.categoryCode as Expense["categoryCode"]) || "operational_expense",
     employeeId: row.employeeId || undefined,
     salaryPeriod: row.salaryPeriod || undefined,
+    salaryPaymentType: row.categoryCode === "salary" ? (row.coaId.includes("2-1002") ? "PAYABLE" : "EXPENSE") : undefined,
     dueDate: row.dueDate ? jakartaDateKey(row.dueDate) : undefined,
     purpose: row.purpose || undefined,
     postingStatus: (row.postingStatus as Expense["postingStatus"]) || "unposted",
@@ -206,6 +212,18 @@ function assertExpenseManageable(expense: Expense) {
   if (expense.approvalStatus === "cancelled") throw new Error("Pengeluaran sudah dibatalkan.");
 }
 
+const EMPLOYEE_CATEGORIES = ["employee_loan", "operational_advance", "salary"];
+
+/** Kasbon, uang muka, gaji, dan aset tetap yang lahir dari pengeluaran ini. */
+async function linkedRecords(id: string) {
+  const [loan, salary, asset] = await Promise.all([
+    prisma.employeeLoan.findFirst({ where: { expenseRecordId: id }, include: { _count: { select: { payments: true } }, settlement: { select: { id: true } } } }),
+    prisma.employeeSalaryPayment.findFirst({ where: { expenseRecordId: id }, select: { id: true } }),
+    prisma.fixedAsset.findUnique({ where: { sourceType_sourceId: { sourceType: "EXPENSE", sourceId: id } }, select: { id: true, status: true, assetNumber: true } })
+  ]);
+  return { loan, salary, asset, loanUsed: Boolean(loan && (loan._count.payments > 0 || loan.settlement || Number(loan.paidAmount) > 0)) };
+}
+
 export async function updateExpenseRecord(id: string, input: PengeluaranInput): Promise<Expense> {
   const before = await getExpenseRecord(id);
   if (!before) throw new Error("Pengeluaran tidak ditemukan.");
@@ -214,6 +232,32 @@ export async function updateExpenseRecord(id: string, input: PengeluaranInput): 
   const rekening = (await rekeningForTipe(tipe.id)).find((item) => item.id === input.rekeningId);
   if (!rekening) throw new Error("Rekening pengeluaran tidak tersedia untuk tipe transaksi ini.");
   const actor = await getCurrentUser().catch(() => ({ id: "system", name: "System", role: "OWNER" as const }));
+  const categoryCode = input.categoryCode || before.categoryCode || "operational_expense";
+  // Sama seperti saat dibuat: akun gaji ditentukan jenis pembayarannya.
+  const coa = categoryCode !== "salary"
+    ? { id: input.coaId || "Kas", name: input.coaNameSnapshot || "Kas" }
+    : input.salaryPaymentType === "PAYABLE" ? { id: "2-1002", name: "Utang Gaji" } : { id: "6-1002", name: "Beban Gaji Karyawan" };
+  const amountChanged = Number(input.amount) !== before.amount;
+  const categoryChanged = categoryCode !== before.categoryCode;
+  const employeeChanged = (input.employeeId || "") !== (before.employeeId || "");
+  const dateChanged = jakartaDateKey(new Date(input.expenseDate)) !== before.expenseDate;
+  const journalChanged = amountChanged || categoryChanged || dateChanged || rekening.id !== before.rekeningId || coa.id !== before.coaId || tipe.id !== before.tipeId;
+
+  const linked = await linkedRecords(id);
+  if (categoryChanged && (EMPLOYEE_CATEGORIES.includes(categoryCode) || linked.loan || linked.salary)) {
+    throw new Error("Jenis pengeluaran kasbon, uang muka, atau gaji tidak bisa diganti. Batalkan lalu buat pengeluaran baru.");
+  }
+  if (linked.loanUsed && (amountChanged || employeeChanged)) {
+    throw new Error("Kasbon/uang muka ini sudah ada pelunasan, jadi nominal dan karyawannya tidak bisa diubah.");
+  }
+  if (linked.asset && linked.asset.status !== "DRAFT" && (amountChanged || categoryChanged || dateChanged)) {
+    throw new Error(`Pengeluaran ini sudah menjadi aset tetap ${linked.asset.assetNumber}. Ubah datanya di Aset Tetap.`);
+  }
+  const repost = before.approvalStatus === "approved" && Boolean(before.journalEntryId) && before.postingStatus !== "reversed" && journalChanged;
+  if (repost) {
+    await assertPeriodOpen(before.expenseDate);
+    await assertPeriodOpen(input.expenseDate);
+  }
   const row = await prisma.expenseRecord.update({
     where: { id },
     data: {
@@ -223,10 +267,10 @@ export async function updateExpenseRecord(id: string, input: PengeluaranInput): 
       tipeNameSnapshot: tipe.name,
       rekeningId: rekening.id,
       rekeningNameSnapshot: rekening.name,
-      coaId: input.coaId || "Kas",
-      coaNameSnapshot: input.coaNameSnapshot || "Kas",
+      coaId: coa.id,
+      coaNameSnapshot: coa.name,
       category: input.category,
-      categoryCode: input.categoryCode || before.categoryCode || "operational_expense",
+      categoryCode,
       employeeId: input.employeeId || null,
       salaryPeriod: input.salaryPeriod || null,
       dueDate: input.dueDate ? new Date(input.dueDate) : null,
@@ -242,7 +286,38 @@ export async function updateExpenseRecord(id: string, input: PengeluaranInput): 
       erpSyncedAt: before.erpSyncTarget === "erp" ? null : before.erpSyncedAt ? new Date(before.erpSyncedAt) : null
     }
   });
-  const after = toExpense(row);
+  if (linked.loan && !linked.loanUsed) {
+    await prisma.employeeLoan.update({
+      where: { id: linked.loan.id },
+      data: {
+        ...(input.employeeId ? { employeeId: input.employeeId } : {}),
+        amount: input.amount, remainingAmount: input.amount,
+        disbursedDate: new Date(input.expenseDate), dueDate: input.dueDate ? new Date(input.dueDate) : null,
+        purpose: input.purpose || input.description
+      }
+    });
+  }
+  if (linked.salary) {
+    await prisma.employeeSalaryPayment.update({
+      where: { id: linked.salary.id },
+      data: {
+        ...(input.employeeId ? { employeeId: input.employeeId } : {}),
+        ...(input.salaryPeriod ? { periodMonth: input.salaryPeriod } : {}),
+        amountPaid: input.amount, paymentDate: new Date(input.expenseDate), paymentMethod: input.paymentMethod,
+        rekeningId: rekening.id, rekeningNameSnapshot: rekening.name
+      }
+    });
+  }
+  if (linked.asset?.status === "DRAFT" && (amountChanged || categoryChanged || dateChanged)) {
+    // Posting ulang membuat aset baru dari nilai terbaru bila masih masuk kategori peralatan.
+    await prisma.fixedAsset.delete({ where: { id: linked.asset.id } });
+  }
+  if (repost) {
+    await repostExpenseJournal(id, "Pengeluaran diedit: jurnal mengikuti isi terbaru", actor).catch((error) => {
+      console.error("[JOURNAL] Gagal memposting ulang jurnal pengeluaran:", error);
+    });
+  }
+  const after = (await getExpenseRecord(id)) ?? toExpense(row);
   await recordAudit({
     entityType: "expense",
     entityId: id,
@@ -260,6 +335,17 @@ export async function cancelExpenseRecord(id: string, reason: string): Promise<E
   const before = await getExpenseRecord(id);
   if (!before) throw new Error("Pengeluaran tidak ditemukan.");
   assertExpenseManageable(before);
+  const linked = await linkedRecords(id);
+  if (linked.loanUsed) throw new Error("Kasbon/uang muka ini sudah ada pelunasan, jadi tidak bisa dibatalkan.");
+  if (linked.asset && linked.asset.status !== "DRAFT") throw new Error(`Pengeluaran ini sudah menjadi aset tetap ${linked.asset.assetNumber}, jadi tidak bisa dibatalkan.`);
+  // Jurnal dibalik dulu: bila gagal (mis. periode ditutup), pengeluaran tetap berlaku dan pembukuan tetap cocok.
+  if (before.journalEntryId) {
+    const actor = await getCurrentUser().catch(() => ({ id: "system", name: "System", role: "OWNER" as const }));
+    await reverseExpenseJournal(id, cleanReason, actor);
+  }
+  if (linked.loan) await prisma.employeeLoan.update({ where: { id: linked.loan.id }, data: { status: "CANCELLED", remainingAmount: 0 } });
+  if (linked.salary) await prisma.employeeSalaryPayment.delete({ where: { id: linked.salary.id } });
+  if (linked.asset) await prisma.fixedAsset.delete({ where: { id: linked.asset.id } });
   const row = await prisma.expenseRecord.update({
     where: { id },
     data: {

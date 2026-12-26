@@ -39,7 +39,7 @@ async function getLocalCredentialsUser(requireErpToken = false): Promise<Current
     const session = readSessionToken(cookieStore.get(LOCAL_SESSION_COOKIE)?.value);
     if (!session) return unauthenticatedUser();
     try {
-      const dbUser = await findActiveUserByExternalId(session.externalId, { touchLastLogin: false });
+      const dbUser = await findActiveUserByExternalId(session.externalId, { touchLastLogin: false, issuedAt: session.iat });
       // Di luar jam kerja hanya Super Admin yang tetap dianggap login.
       if (dbUser) return [dbUser.role, ...(dbUser.extraRoles ?? [])].some((r) => withinAccessHours(r)) ? dbUser : unauthenticatedUser();
     } catch {

@@ -36,7 +36,7 @@ class CctvController extends Controller
         abort_unless($request->user()->is_admin, 403);
         $data = $request->validate([
             'zones' => 'required|array|min:1|max:20',
-            'zones.*.type' => ['required', Rule::in(['store_boundary', 'box_area', 'packing_route', 'danger_zone', 'packing_area', 'restricted_zone'])],
+            'zones.*.type' => ['required', Rule::in(['store_boundary', 'box_area', 'packing_route', 'danger_zone', 'packing_area', 'restricted_zone', 'storefront_zone'])],
             'zones.*.points' => 'required|array|min:3|max:30',
             'zones.*.points.*' => 'required|array|size:2',
             'zones.*.points.*.0' => 'required|numeric|between:0,1',
@@ -46,8 +46,8 @@ class CctvController extends Controller
         if (max($types) > 1) {
             return response()->json(['message' => 'Setiap jenis zona hanya boleh digambar sekali.'], 422);
         }
-        // Area terlarang tidak dipakai deteksi anomali paket: mengubah zona itu saja tidak membatalkan persetujuan.
-        $others = fn ($zones) => array_values(array_filter((array) $zones, fn ($zone) => ($zone['type'] ?? null) !== 'restricted_zone'));
+        // Area terlarang dan depan toko tidak dipakai deteksi paket: mengubahnya saja tidak membatalkan persetujuan.
+        $others = fn ($zones) => array_values(array_filter((array) $zones, fn ($zone) => !in_array($zone['type'] ?? null, ['restricted_zone', 'storefront_zone'], true)));
         $sameOthers = json_encode($others($camera->zones)) === json_encode($others($data['zones']));
         $camera->update(['zones' => $data['zones']] + ($sameOthers ? [] : ['zones_approved_at' => null, 'zones_approved_by' => null]));
         return $camera;
@@ -150,7 +150,28 @@ class CctvController extends Controller
     {
         $data = $request->validate(['status' => 'required|in:confirmed,dismissed', 'note' => 'nullable|string|max:2000']);
         $incident->update(['status' => $data['status'], 'review_note' => $data['note'] ?? null,
-            'reviewed_by' => $request->user()->id, 'reviewed_at' => now()]);
+            'reviewed_by' => $request->user()->id, 'reviewed_at' => now(), 'resolved_at' => now()]);
+        if ($incident->type === 'label_needs_review' && !empty($incident->metadata['label_id'])) {
+            $label = \App\Models\LabelRecord::find($incident->metadata['label_id']);
+            if ($label) {
+                if ($data['status'] === 'confirmed') {
+                    $label->update([
+                        'review_status' => 'confirmed',
+                        'reviewed_by' => $request->user()->id,
+                        'reviewed_at' => now(),
+                        'review_note' => $data['note'] ?? null,
+                    ]);
+                    app(\App\Services\SlmMatcher::class)->match($label);
+                } elseif ($data['status'] === 'dismissed') {
+                    $label->update([
+                        'review_status' => 'rejected',
+                        'reviewed_by' => $request->user()->id,
+                        'reviewed_at' => now(),
+                        'review_note' => $data['note'] ?? null,
+                    ]);
+                }
+            }
+        }
         return $incident;
     }
 

@@ -27,6 +27,7 @@ import {
   payTempo,
   reverseTempoPayment
 } from "@/lib/tempo/store";
+import { createProduct } from "@/lib/inventory/service";
 import {
   createSalesReturn,
   postSalesReturn
@@ -450,6 +451,12 @@ describe("Fase 4: Penjualan, HPP Riil, Persediaan & Retur Terhubung Jurnal", { t
       // 1. Buat nota penjualan & piutang tempo asal
       const saleId = `SLS-RET-SRC-${Date.now()}`;
       const productRef = `SKU-RET-${Date.now()}`;
+
+      // Stok retur kembali ke inventory SLM, jadi barang dan lokasi bawaannya harus ada.
+      await createProduct({ sku: productRef, name: "Keramik Granit 60x60 Test", unit: "DUS", minimumStock: 0, costPrice: 80000, sellingPrice: 110000, isActive: true });
+      if (!(await prisma.inventoryLocation.findFirst({ where: { isDefault: true, isActive: true } }))) {
+        await prisma.inventoryLocation.create({ data: { id: `LOC-RET-${Date.now()}`, code: `RET-${Date.now()}`, name: "Gudang Tes Retur", type: "WAREHOUSE", isDefault: true } });
+      }
 
       const saleRecord = await createTestSaleRecord({
         id: saleId,
