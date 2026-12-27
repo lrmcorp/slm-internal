@@ -35,7 +35,7 @@ saat kamera tidak mengirim data, supaya kamera yang mati ketahuan. Tanpa data ka
 3. Gambar zona "Depan toko" dan "Area packing yang terlihat" hanya di kamera yang memerlukannya.
 
 Kamera sepi hanya dibaca dari stream kecil. Stream utama dibuka di kamera yang sedang ada orangnya, paling banyak 6 bersamaan.
-Kalau CPU melewati batas, pemeriksaan diperjarang sendiri dan container tetap dibatasi 35% satu inti.
+Pemeriksaan diperjarang sendiri bila CPU melewati 13% satu inti, dan container dibatasi keras 16%. Bersama relay video, 16 kanal ramai tetap di bawah 20% satu inti. Akibatnya, makin banyak kamera ramai, makin banyak customer yang tidak terhitung.
 Kamera tambahan ini tidak ikut pemeriksaan "kamera offline" dan deteksi fraud, yang tetap berjalan di `CCTV_CAMERA_IDS`.
 
 ## Nama yang diragukan

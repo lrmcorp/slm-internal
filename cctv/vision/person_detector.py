@@ -13,6 +13,24 @@ INPUT_SIZE = 416
 STRIDES = (8, 16, 32)
 
 
+class FastNet:
+    """Model yang sama lewat ONNX Runtime, sekitar lima kali lebih ringan daripada OpenCV DNN. Masukannya selalu 416x416."""
+
+    def __init__(self, path: str):
+        import onnxruntime
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = options.inter_op_num_threads = 1
+        options.log_severity_level = 3
+        self.session = onnxruntime.InferenceSession(path, options, providers=["CPUExecutionProvider"])
+        self.name = self.session.get_inputs()[0].name
+
+    def setInput(self, blob):
+        self.blob = blob
+
+    def forward(self):
+        return self.session.run(None, {self.name: self.blob})[0]
+
+
 def _grid(rows: int) -> tuple[np.ndarray, np.ndarray]:
     grids, strides = [], []
     for stride in STRIDES:
@@ -26,7 +44,8 @@ def _grid(rows: int) -> tuple[np.ndarray, np.ndarray]:
 class PersonDetector:
     """Satu jaringan untuk semua kamera (dikunci saat dipakai). Model baru dimuat saat pertama dibutuhkan."""
 
-    def __init__(self, model_path: str | None = None, min_confidence: float | None = None):
+    def __init__(self, model_path: str | None = None, min_confidence: float | None = None, fast: bool = False):
+        self.fast = fast
         self.model_path = model_path or os.getenv("CCTV_PERSON_MODEL", os.path.join(os.path.dirname(__file__), "models", "yolox_nano.onnx"))
         self.min_confidence = float(min_confidence if min_confidence is not None else os.getenv("CCTV_PERSON_MIN_CONFIDENCE", "0.45"))
         self._net = None
@@ -35,7 +54,14 @@ class PersonDetector:
 
     def _load(self):
         if self._net is None:
-            self._net = cv2.dnn.readNetFromONNX(self.model_path)
+            if self.fast:
+                try:
+                    self._net = FastNet(self.model_path)
+                except Exception as exc:
+                    LOG.warning("ONNX Runtime tidak bisa dipakai (%s); deteksi orang memakai OpenCV", type(exc).__name__)
+                    self.fast = False
+            if self._net is None:
+                self._net = cv2.dnn.readNetFromONNX(self.model_path)
             LOG.info("Model deteksi orang dimuat: %s", os.path.basename(self.model_path))
         return self._net
 
@@ -48,14 +74,15 @@ class PersonDetector:
         ratio = min(INPUT_SIZE / height, INPUT_SIZE / shown)
         resized = cv2.resize(frame, (int(shown * ratio), int(height * ratio)), interpolation=cv2.INTER_LINEAR)
         # Tinggi masukan cukup kelipatan 32 terdekat; menghitung bagian kosong hanya membuang CPU.
-        rows = min(INPUT_SIZE, -(-resized.shape[0] // 32) * 32)
+        with self._lock:
+            self._load()
+        rows = INPUT_SIZE if self.fast else min(INPUT_SIZE, -(-resized.shape[0] // 32) * 32)
         padded = np.full((rows, INPUT_SIZE, 3), 114, np.uint8)
         padded[:resized.shape[0], :resized.shape[1]] = resized
         blob = cv2.dnn.blobFromImage(padded, 1.0, (INPUT_SIZE, rows), swapRB=False)
         with self._lock:
-            net = self._load()
-            net.setInput(blob)
-            output = net.forward()[0]
+            self._net.setInput(blob)
+            output = self._net.forward()[0]
             grid, strides = self._grids.get(rows) or self._grids.setdefault(rows, _grid(rows))
         scores = output[:, 4] * output[:, 5]  # objectness × kelas 0 (person)
         keep = scores >= minimum

@@ -13,8 +13,6 @@ import logging
 import os
 import re
 import signal
-import struct
-import subprocess
 import threading
 import time
 import uuid
@@ -22,13 +20,13 @@ import uuid
 os.environ.setdefault("OPENCV_LOG_LEVEL", "FATAL")
 os.environ.setdefault("OPENCV_FFMPEG_LOGLEVEL", "-8")
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|threads;1")
+import av
 import cv2
 import requests
 
 import numpy as np
 
 from face_id import FaceReader, fetch_models
-from live_video import FFMPEG, with_resolved_host
 from logic import inside
 from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, Whereabouts, vote_identity)
 from person_detector import PersonDetector
@@ -61,6 +59,15 @@ def open_now(hours: str, now: datetime | None = None) -> bool:
 
 def zone_of(zones, kind: str):
     return next((z["points"] for z in zones or [] if z.get("type") == kind and len(z.get("points") or []) >= 3), None)
+
+
+def open_image(codec: str, data: bytes, header: bytes | None = None):
+    """Buka satu gambar kunci H.264/H.265. header: SPS/PPS dari pembuka RTSP, untuk DVR yang tidak mengulangnya di gambar."""
+    decoder = av.CodecContext.create(codec, "r")
+    decoder.thread_count = 1
+    if header:
+        decoder.extradata = header
+    return (decoder.decode(av.Packet(data)) + decoder.decode(None))[0].to_ndarray(format="bgr24")
 
 
 class CameraFeed(threading.Thread):
@@ -111,7 +118,6 @@ class CameraFeed(threading.Thread):
 class SharpFeed(CameraFeed):
     """Hanya frame kunci supaya ringan: stream utama untuk wajah, stream kecil untuk kamera yang sedang sepi."""
 
-    process = None
     # Jarak antar frame kunci yang sebenarnya, mengikuti setelan DVR.
     period = 2.0
 
@@ -119,43 +125,38 @@ class SharpFeed(CameraFeed):
         """Frame lama tidak dipakai: orangnya sudah berpindah dari tempat di gambar itu."""
         return self._frame is not None and now - self.last_frame <= 0.5
 
+    def take(self):
+        packed = super().take()
+        try:
+            return None if packed is None else open_image(*packed)
+        except (av.error.FFmpegError, IndexError):
+            return None
+
     def almost(self, now: float) -> bool:
         return abs(now - self.last_frame - self.period) < 0.5
 
     def run(self):
         delay = 5.0
         while not (self.stop.is_set() or self.closed.is_set()):
-            command = [FFMPEG, "-nostdin", "-v", "quiet", "-threads", "1", "-skip_frame", "nokey",
-                       "-rtsp_transport", "tcp", "-timeout", "15000000", "-i", with_resolved_host(self.source), "-an",
-                       "-vf", f"select=isnan(prev_selected_t)+gte(t-prev_selected_t\\,{self.interval * 0.9:.2f})",
-                       "-fps_mode", "passthrough", "-c:v", "bmp", "-f", "image2pipe", "-"]
-            self.process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
             try:
-                while not (self.stop.is_set() or self.closed.is_set()):
-                    head = self.process.stdout.read(6)
-                    if len(head) < 6 or head[:2] != b"BM":
-                        break
-                    body = self.process.stdout.read(struct.unpack("<I", head[2:])[0] - 6)
-                    frame = cv2.imdecode(np.frombuffer(head + body, np.uint8), cv2.IMREAD_COLOR)
-                    if frame is None:
-                        break
-                    with self._lock:
-                        self._frame = frame
-                    now = time.monotonic()
-                    if now - self.last_frame < 15:
-                        self.period = now - self.last_frame
-                    self.last_frame, delay = now, 5.0
-            finally:
-                self.process.kill()
-                self.process.stdout.close()
-                self.process.wait()
+                with av.open(self.source, options={"rtsp_transport": "tcp", "timeout": "15000000"}) as stream:
+                    codec = stream.streams.video[0].codec_context
+                    # Paket hanya dilewatkan; membuka gambar baru dilakukan di take(), jadi yang tidak dipakai tidak memakan CPU.
+                    for packet in stream.demux(video=0):
+                        if self.stop.is_set() or self.closed.is_set():
+                            break
+                        now = time.monotonic()
+                        if not packet.size or not packet.is_keyframe or now - self.last_frame < self.interval * 0.9:
+                            continue
+                        with self._lock:
+                            self._frame = codec.name, bytes(packet), codec.extradata
+                        if now - self.last_frame < 15:
+                            self.period = now - self.last_frame
+                        self.last_frame, delay = now, 5.0
+            except (av.error.FFmpegError, OSError, ValueError, IndexError):
+                pass
             self.closed.wait(delay)
             delay = min(60.0, delay * 2)
-
-    def close(self):
-        super().close()
-        if self.process is not None:
-            self.process.kill()
 
 
 def small_stream(url: str) -> str | None:
@@ -179,16 +180,6 @@ class CpuBudget:
         self.checked, self.used = now, used
         ratio = load / self.share
         self.stretch = min(self.LONGEST, max(1.0, self.stretch * (min(1.5, ratio) if ratio > 1 else max(0.8, ratio + 0.1) if ratio < 0.85 else 1)))
-
-
-def child_seconds(process) -> float:
-    """Waktu CPU proses ffmpeg yang masih berjalan."""
-    try:
-        with open(f"/proc/{process.pid}/stat") as stat:
-            fields = stat.read().rsplit(")", 1)[1].split()
-        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
-    except (OSError, IndexError, AttributeError):
-        return 0.0
 
 
 def clothing_look(frame, box) -> np.ndarray | None:
@@ -328,12 +319,12 @@ class PeopleWorker:
         self.session = session or requests.Session()
         self.session.headers["X-CCTV-Ingest-Token"] = os.environ["CCTV_INGEST_TOKEN"]
         self.stop = threading.Event()
-        self.detector = detector or PersonDetector()
+        self.detector = detector or PersonDetector(fast=True)
         self.faces = faces
         self.model_folder = os.getenv("CCTV_FACE_MODEL_DIR", "/var/lib/cctv-faces")
         self.hours = os.getenv("CCTV_PEOPLE_HOURS", "07:00-19:00")
         self.interval = 1 / number("CCTV_PEOPLE_FPS", 0.5, 0.3, 3)
-        self.budget = CpuBudget(number("CCTV_PEOPLE_CPU_PERCENT", 17, 5, 100) / 100, time.monotonic(), time.process_time())
+        self.budget = CpuBudget(number("CCTV_PEOPLE_CPU_PERCENT", 13, 5, 100) / 100, time.monotonic(), time.process_time())
         self.motion_threshold = number("CCTV_IDLE_MOTION", 0.02, 0.001, 0.5)
         self.colleague_seconds = number("CCTV_COLLEAGUE_MINUTES", 45, 5, 600) * 60
         # Dipakai bersama semua kamera: orang yang sama di dua kamera dihitung satu kali.
@@ -350,6 +341,8 @@ class PeopleWorker:
         # Stream utama memakai internet toko, jadi yang terbuka bersamaan dibatasi dan digilir.
         self.max_sharp = int(number("CCTV_PEOPLE_MAX_MAIN_STREAMS", 6, 1, 32))
         self.opened: dict[int, float] = {}
+        # Mengikuti gerak antar gambar memakai CPU terus-menerus, jadi jumlah kameranya dibatasi.
+        self.max_close = int(number("CCTV_PEOPLE_MAX_CLOSE", 4, 0, 32))
         self.staff_roles: dict[int, str | None] = {}
         self.last_seen: list[tuple] = []
         self.outbox: deque = deque(maxlen=2000)
@@ -548,11 +541,13 @@ class PeopleWorker:
     def tune(self, now: float, clock: datetime):
         """Buka stream yang berat hanya di kamera yang memerlukannya."""
         needy = []
+        together = sorted((c for c in self.sources if c in self.feeds and now - self.cameras[c].close_at < 20),
+                          key=lambda c: (c not in self.close, -self.cameras[c].close_at))[:self.max_close]
         for camera_id, (source, small) in self.sources.items():
             if not small or camera_id not in self.feeds:
                 continue
             state = self.cameras[camera_id]
-            self.keep(self.close, camera_id, now - state.close_at < 20,
+            self.keep(self.close, camera_id, camera_id in together,
                       lambda: CameraFeed(camera_id, small, FOLLOW_SECONDS * 0.9, self.stop))
             broken = -1e9 < self.feeds[camera_id].last_frame < now - 15
             if now - state.people_at < 30 or broken or self.photos.due(camera_id, clock):
@@ -572,12 +567,6 @@ class PeopleWorker:
         for camera_id in list(self.sharp):
             source = self.sources[camera_id][0]
             self.keep(self.sharp, camera_id, True, lambda: SharpFeed(camera_id, source, self.interval, self.stop))
-
-    def cpu_seconds(self) -> float:
-        """CPU program ini bersama proses ffmpeg-nya."""
-        ended = os.times()
-        running = [f.process for f in [*self.feeds.values(), *self.sharp.values()] if getattr(f, "process", None)]
-        return time.process_time() + ended.children_user + ended.children_system + sum(child_seconds(p) for p in running)
 
     def close_feeds(self, now: float):
         for feeds in (self.feeds, self.sharp, self.close):
@@ -644,7 +633,7 @@ class PeopleWorker:
                 self.last_seen = self.whereabouts.latest()
                 self.pending, last_sync = self.network.submit(self.sync, active), now
             worked = False
-            self.budget.update(now, self.cpu_seconds())
+            self.budget.update(now, time.process_time())
             self.tune(now, datetime.now(WIB))
             for camera_id in sorted(self.feeds, key=lambda c: self.cameras[c].last_turn):
                 for near in self.close:

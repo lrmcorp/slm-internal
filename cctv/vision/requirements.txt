@@ -1,4 +1,8 @@
 opencv-python-headless==4.11.0.86
 requests==2.32.5
+# Deteksi orang di laporan staf (people_worker.py); tanpa ini OpenCV dipakai.
+onnxruntime==1.32.0
+# Membuka satu gambar kunci tanpa menyalakan pembaca video (people_worker.py).
+av==19.1.0
 # ffmpeg statis untuk live HLS (RTSP, HLS, libx264) tanpa paket ffmpeg Debian yang besar.
 imageio-ffmpeg==0.6.0

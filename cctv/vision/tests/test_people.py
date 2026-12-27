@@ -1,11 +1,16 @@
 from datetime import datetime, timezone
 import os
+import subprocess
+import tempfile
+import threading
+import time
 import unittest
 from unittest import mock
 
 import numpy as np
 
 from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, RecentKeys, StorefrontCounter, Whereabouts, look_difference, vote_identity
+from live_video import FFMPEG
 os.environ.setdefault("CCTV_INGEST_TOKEN", "x" * 32)
 import people_worker as pw
 
@@ -258,6 +263,58 @@ class GalleryTest(unittest.TestCase):
         self.assertFalse(gallery.long_stay(face.key, 60))
 
 
+class SharpFeedTest(unittest.TestCase):
+    def play(self, codec):
+        """Rekaman uji menggantikan RTSP; pembaca dan pembuka gambarnya asli."""
+        with tempfile.TemporaryDirectory() as folder:
+            clip = os.path.join(folder, "uji.ts")
+            subprocess.run([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=red:size=352x288:rate=10:duration=3", "-c:v", codec,
+                            "-pix_fmt", "yuv420p", "-g", "10", "-preset", "ultrafast", clip], check=True, stderr=subprocess.DEVNULL)
+            feed = pw.SharpFeed(1, clip, 0.0, threading.Event())
+            feed.start()
+            for _ in range(200):
+                if feed._frame is not None:
+                    break
+                time.sleep(0.02)
+            feed.close()
+            feed.join(5)
+            self.assertFalse(feed.is_alive())
+            return feed
+
+    def test_key_frames_arrive_packed_and_open_only_when_taken(self):
+        for codec, name in (("libx264", "h264"), ("libx265", "hevc")):
+            with self.subTest(codec):
+                feed = self.play(codec)
+                self.assertEqual(name, feed._frame[0])
+                image = feed.take()
+                self.assertEqual((288, 352, 3), image.shape)
+                self.assertTrue(image[..., 2].mean() > 200 and image[..., 0].mean() < 60)
+                self.assertIsNone(feed.take())
+
+    def test_broken_picture_is_skipped(self):
+        feed = pw.SharpFeed(1, "x", 1, threading.Event())
+        feed._frame = "hevc", b"rusak" * 20
+        self.assertIsNone(feed.take())
+
+
+class DetectorTest(unittest.TestCase):
+    def test_both_engines_give_the_same_answer(self):
+        picture = np.random.default_rng(1).integers(0, 255, (1, 3, 416, 416)).astype(np.float32)
+        fast, plain = pw.PersonDetector(fast=True)._load(), pw.PersonDetector()._load()
+        answers = []
+        for engine in (fast, plain):
+            engine.setInput(picture)
+            answers.append(np.array(engine.forward()).reshape(-1, 85))
+        self.assertEqual("FastNet", type(fast).__name__)
+        np.testing.assert_allclose(*answers, atol=0.01)
+
+    def test_opencv_takes_over_without_onnxruntime(self):
+        detector = pw.PersonDetector(fast=True)
+        with mock.patch.dict("sys.modules", {"onnxruntime": None}):
+            self.assertEqual([], detector.detect(np.zeros((288, 352, 3), np.uint8)))
+        self.assertFalse(detector.fast)
+
+
 class SharedCameraTest(unittest.TestCase):
     def test_same_person_on_two_cameras_is_counted_once(self):
         from types import SimpleNamespace
@@ -379,6 +436,21 @@ class WorkerTest(unittest.TestCase):
             self.assertEqual("rtsp://u:p@h/Streaming/Channels/201", pw.camera_url("CCTV_CAMERA_2_URL"))
             self.assertEqual("rtsp://u:p@h/Streaming/Channels/1401", pw.camera_url("CCTV_CAMERA_14_URL"))
             self.assertEqual("", pw.camera_url("CCTV_CAMERA_9_URL"))
+
+    def test_close_following_is_limited(self):
+        w, opened = self.worker(lambda: []), lambda *a: mock.Mock(is_alive=lambda: True)
+        w.max_close, w.max_sharp = 2, 0
+        w.photos = mock.Mock(due=lambda *a: False)
+        for camera in range(1, 6):
+            w.sources[camera], w.cameras[camera] = (f"utama{camera}", f"kecil{camera}"), pw.CameraState(camera)
+            w.feeds[camera] = mock.Mock(last_frame=1000)
+            w.cameras[camera].close_at = 990 + camera
+        with mock.patch.object(pw, "CameraFeed", side_effect=opened):
+            w.tune(1000, datetime(2026, 12, 26, 5, tzinfo=timezone.utc))
+            self.assertEqual([4, 5], sorted(w.close))
+            w.cameras[1].close_at = 1001
+            w.tune(1001, datetime(2026, 12, 26, 5, tzinfo=timezone.utc))
+            self.assertEqual([4, 5], sorted(w.close))
 
     def test_cpu_budget_slows_down_and_recovers(self):
         budget = pw.CpuBudget(0.17, 0, 0)
