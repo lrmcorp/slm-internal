@@ -1,0 +1,74 @@
+name: CCTV · Cek pengaturan integrasi MKR
+# Dijalankan manual. Hanya membaca. Repo publik: nilai token, kunci, dan alamat tidak pernah dicetak,
+# hanya "terisi/kosong", apakah token MKR dan CCTV sama, dan status container.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: cctv-production
+    steps:
+      - name: Cek .env MKR dan CCTV
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/cctv_deploy && chmod 600 ~/.ssh/cctv_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s <<'REMOTE'
+          set -uo pipefail
+          state() { [ -n "$1" ] && echo terisi || echo KOSONG; }
+          envval() { grep -E "^$1=" "$2" 2>/dev/null | tail -1 | cut -d= -f2- | sed "s/^[\"']//; s/[\"']\$//"; }
+
+          echo "== MKR (container slm-app, nilai yang benar-benar dipakai)"
+          m() { docker exec slm-app printenv "$1" 2>/dev/null || true; }
+          echo "CCTV_BASE_URL: $(state "$(m CCTV_BASE_URL)")"
+          slm_tok="$(m SLM_API_TOKEN)"; cctv_api_tok="$(m CCTV_API_TOKEN)"
+          echo "SLM_API_TOKEN: $(state "$slm_tok") | CCTV_API_TOKEN: $(state "$cctv_api_tok")"
+          mkr_tok="${slm_tok:-$cctv_api_tok}"
+          echo "VAPID_PUBLIC_KEY: $(state "$(m VAPID_PUBLIC_KEY)") | VAPID_PRIVATE_KEY: $(state "$(m VAPID_PRIVATE_KEY)")"
+          for v in PUSH_ENABLED CCTV_ENABLED; do
+            val="$(m "$v")"; case "$val" in false|FALSE|0) echo "$v: false (MATI)";; "") echo "$v: tidak diset (bawaan)";; *) echo "$v: bukan false";; esac
+          done
+          echo "== MKR ke server CCTV (dari dalam container)"
+          docker exec slm-app node -e '
+            const base = (process.env.CCTV_BASE_URL || "").replace(/\/+$/, "");
+            const token = (process.env.SLM_API_TOKEN || process.env.CCTV_API_TOKEN || "").trim();
+            if (!base) { console.log("CCTV_BASE_URL kosong"); process.exit(0); }
+            const go = (path, auth) => fetch(base + path, { headers: auth ? { Authorization: "Bearer " + token, "X-CCTV-Token": token } : {}, signal: AbortSignal.timeout(8000) })
+              .then((r) => console.log(path + (auth ? " (token)" : "") + ": HTTP " + r.status)).catch((e) => console.log(path + ": gagal (" + (e.cause?.code || e.name) + ")"));
+            (async () => { await go("/up", false); await go("/api/v1/slm/status", true); })();
+          ' 2>&1 || true
+
+          echo "== CCTV (/opt/slm/cctv/.env)"
+          ce=/opt/slm/cctv/.env
+          [ -f "$ce" ] || echo ".env CCTV TIDAK ADA"
+          base="$(envval SLM_BASE_URL "$ce")"
+          [ "${base%/}" = "https://mkr.lrmslm.com" ] && echo "SLM_BASE_URL: https://mkr.lrmslm.com (benar)" || echo "SLM_BASE_URL: $( [ -n "$base" ] && echo 'BUKAN mkr.lrmslm.com' || echo KOSONG )"
+          cctv_tok="$(envval SLM_API_TOKEN "$ce")"
+          echo "SLM_API_TOKEN: $(state "$cctv_tok")"
+          if [ -n "$mkr_tok" ] && [ -n "$cctv_tok" ]; then
+            [ "$(printf '%s' "$mkr_tok" | sha256sum)" = "$(printf '%s' "$cctv_tok" | sha256sum)" ] && echo "Token MKR = token CCTV: SAMA" || echo "Token MKR = token CCTV: BEDA"
+          fi
+          ch="$(envval CCTV_CHANNELS "$ce")"; echo "CCTV_CHANNELS: $( [ -z "$ch" ] && echo 'kosong (3 kamera)' || echo "terisi: $ch" )"
+          pe="$(envval CCTV_PEOPLE_ENABLED "$ce")"; echo "CCTV_PEOPLE_ENABLED: ${pe:-tidak diset (bawaan)}"
+
+          echo "== Container (nama | status | restart | dibuat)"
+          for c in $(docker ps -a --format '{{.Names}}' | grep -E '^(slm-app|cctvslm-)' | sort); do
+            echo "$c | $(docker inspect -f '{{.State.Status}} | {{.RestartCount}} | {{.Created}}' "$c" | cut -c1-60)"
+          done
+          echo "== Versi kode di server"
+          git -C /opt/slm log --oneline -1 2>/dev/null | cut -c1-60 || true
+          REMOTE
