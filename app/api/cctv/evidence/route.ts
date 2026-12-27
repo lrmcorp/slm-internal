@@ -26,6 +26,21 @@ function isAllowedHost(hostname: string): boolean {
   return allowed.has(hostname.toLowerCase());
 }
 
+/** Foto/klip kejadian: dikenali setelah alamatnya didekode dan dikecilkan, supaya "inc%69dent-" atau "Incident-" tidak lolos. */
+function looksLikeIncident(value: string) {
+  let text = value;
+  for (let i = 0; i < 3; i += 1) {
+    try {
+      const decoded = decodeURIComponent(text);
+      if (decoded === text) break;
+      text = decoded;
+    } catch {
+      break;
+    }
+  }
+  return text.toLowerCase().includes("incident");
+}
+
 export async function GET(req: NextRequest) {
   if (!cctvEnabled(process.env, requestHost(req.headers) || req.nextUrl.hostname)) return new NextResponse("Not Found", { status: 404 });
   // Autentikasi session: pastikan user terautentikasi (atau token internal valid)
@@ -44,7 +59,7 @@ export async function GET(req: NextRequest) {
   const labelId = searchParams.get("labelId");
   const urlParam = searchParams.get("url");
   if (!isTokenValid) {
-    const isIncident = Boolean(urlParam?.includes("incident-"));
+    const isIncident = Boolean(urlParam && looksLikeIncident(urlParam));
     const allowed = isIncident
       ? can(user, "audit.view") || can(user, "reports.view")
       : can(user, "do.view") || can(user, "penjualan.create") || can(user, "audit.view") || can(user, "reports.view");
