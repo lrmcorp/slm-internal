@@ -69,6 +69,15 @@ jobs:
           for c in $(docker ps -a --format '{{.Names}}' | grep -E '^(slm-app|cctvslm-)' | sort); do
             echo "$c | $(docker inspect -f '{{.State.Status}} | {{.RestartCount}} | {{.Created}}' "$c" | cut -c1-60)"
           done
+          echo "== Pemakaian CPU dan RAM (sekali ukur)"
+          docker stats --no-stream --format '{{.Name}} | CPU {{.CPUPerc}} | RAM {{.MemUsage}}' $(docker ps --format '{{.Names}}' | grep -E '^cctvslm-') 2>/dev/null || true
+          echo "== people: batas container dan log terakhir (tanpa nama)"
+          docker inspect -f 'NanoCpus={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' cctvslm-people-1 2>/dev/null || echo "container people tidak ada"
+          docker logs --since 30m cctvslm-people-1 2>&1 | grep -viE "rtsp://|token|password" | tail -15 || true
+          echo "== Scan QR: ringkasan 5 menit terakhir dan jumlah invoice terbaca 24 jam (tanpa isi label)"
+          docker logs --since 30m cctvslm-vision-1 2>&1 | grep "\[QR 5 menit\]" | tail -6 | cut -c1-200 || true
+          echo "invoice terbaca 24 jam: $(docker logs --since 24h cctvslm-vision-1 2>&1 | grep -c 'QR Code invoice SLM terbaca' || true)"
+          docker logs --since 30m cctvslm-vision-1 2>&1 | grep -iE "error|traceback|exception" | grep -viE "rtsp://|token|password|Customer=" | tail -5 || true
           echo "== Versi kode di server"
           git -C /opt/slm log --oneline -1 2>/dev/null | cut -c1-60 || true
           REMOTE
