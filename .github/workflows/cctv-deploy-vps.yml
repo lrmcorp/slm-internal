@@ -18,6 +18,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - name: Tes backend CCTV (Laravel)
         working-directory: cctv/backend
+        # PHP bawaan runner memuat xdebug, yang membuat error saat Carbon gagal membaca tanggal (bukan bug aplikasi).
+        # Image produksi (php:8.2-cli-alpine) tidak memakai xdebug.
+        env:
+          XDEBUG_MODE: "off"
         run: |
           printf 'APP_ENV=testing\nAPP_KEY=\n' > .env
           composer install --prefer-dist --no-interaction --no-progress --no-scripts
