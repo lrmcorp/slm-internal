@@ -4,7 +4,10 @@ import { ensureStandardAccounts, getAccountByCode } from "@/lib/accounting/accou
 import { getGeneralLedger } from "@/lib/accounting/ledgerStore";
 import type { Role } from "@/lib/auth/roles";
 import { recordAudit } from "@/lib/audit/store";
-import { expenseDebitAccountFor, postExpenseJournal } from "@/lib/accounting/postingHooks";
+import { assertPeriodOpen } from "@/lib/accounting/periodStore";
+import { createSdmSubledgerForExpense } from "@/lib/api/expenses";
+import { toExpense } from "@/lib/expenses/store";
+import { expenseDebitAccountFor, postExpenseJournal, repostExpenseJournal } from "@/lib/accounting/postingHooks";
 import { jakartaMonthKey } from "@/lib/date/jakarta";
 
 export interface ReconciliationItem {
@@ -355,6 +358,8 @@ export async function reclassifyLegacyExpense(
     where: { id: expenseId }
   });
   if (!expense) throw new Error("Data pengeluaran tidak ditemukan.");
+  const journaled = Boolean(expense.journalEntryId) && expense.postingStatus !== "reversed";
+  if (journaled) await assertPeriodOpen(expense.expenseDate);
 
   let coaId = "1-1003";
   let coaNameSnapshot = "1-1003 Piutang Karyawan";
@@ -377,9 +382,13 @@ export async function reclassifyLegacyExpense(
       category: categoryLabel,
       employeeId: employeeId || expense.employeeId,
       coaId,
-      coaNameSnapshot
+      coaNameSnapshot,
+      ...(newCategoryCode === "salary" && !expense.salaryPeriod ? { salaryPeriod: jakartaMonthKey(expense.expenseDate) } : {})
     }
   });
+  // Jurnal lama masih di akun beban, dan utang karyawan belum tercatat di SDM.
+  if (journaled) await repostExpenseJournal(expenseId, `Reklasifikasi ke ${categoryLabel}`, actor);
+  await createSdmSubledgerForExpense(toExpense(updated), actor);
 
   await recordAudit({
     entityId: expenseId,

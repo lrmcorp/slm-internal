@@ -57,11 +57,17 @@ class PresenceController extends Controller
     {
         $data=$request->validate(['camera_id'=>'nullable|integer', 'classification'=>'nullable|in:customer,staff,visitor,unclassified',
             'from'=>'nullable|date', 'to'=>'nullable|date|after_or_equal:from']);
+        // Kolom waktu disimpan UTC; batas tanpa jam pada "to" berarti sampai akhir hari itu.
+        $utc = fn ($value) => \Carbon\CarbonImmutable::parse($value, 'Asia/Jakarta');
+        $from = isset($data['from']) ? $utc($data['from'])->utc() : null;
+        $to = isset($data['to']) ? $utc($data['to']) : null;
+        if ($to && $to->format('H:i:s') === '00:00:00') $to = $to->endOfDay();
+        $to = $to?->utc();
         return PresenceTrack::with('camera:id,name,location')
             ->when($data['camera_id'] ?? null, fn ($q,$id)=>$q->where('camera_id',$id))
             ->when($data['classification'] ?? null, fn ($q,$value)=>$q->where('classification',$value))
-            ->when($data['from'] ?? null, fn ($q,$value)=>$q->where('last_seen_at','>=',$value))
-            ->when($data['to'] ?? null, fn ($q,$value)=>$q->where('first_seen_at','<=',$value))
+            ->when($from, fn ($q,$value)=>$q->where('last_seen_at','>=',$value))
+            ->when($to, fn ($q,$value)=>$q->where('first_seen_at','<=',$value))
             ->latest('last_seen_at')->paginate(30);
     }
     public function classify(Request $request, PresenceTrack $track)
@@ -87,13 +93,11 @@ class PresenceController extends Controller
     public function realtime(Request $request, Camera $camera)
     {
         abort_unless(config('cctv.realtime_relay'), 404);
-        $key = (string) ($camera->stream_env_key ?: 'CCTV_CAMERA_'.$camera->id.'_URL');
-        $url = (string) (getenv($key) ?: ($_ENV[$key] ?? ''));
-        abort_unless(preg_match('#/Streaming/Channels/([0-9]+)0[1-9](?:[?].*)?$#', $url, $m), 404);
+        abort_unless($channel = $camera->dvrChannel(), 404);
         // ?codec=h264: sub-stream diubah ke H.264 oleh go2rtc untuk browser yang tidak bisa memutar H.265.
         $stream = $request->query('codec') === 'h264'
-            ? 'ch'.$m[1].'02h264'
-            : 'ch'.$m[1].(config('cctv.realtime_substream') ? '02' : '01');
+            ? 'ch'.$channel.'02h264'
+            : 'ch'.$channel.(config('cctv.realtime_substream') ? '02' : '01');
         return response('', 200, [
             'X-Accel-Redirect' => '/_go2rtc/api/stream.mp4?src='.$stream,
             'Cache-Control' => 'private, no-store',

@@ -19,7 +19,8 @@ const mocks = vi.hoisted(() => {
 });
 
 vi.mock("@/lib/auth/session", () => ({
-  getCurrentRole: vi.fn(async () => mocks.role)
+  getCurrentRole: vi.fn(async () => mocks.role),
+  getCurrentUser: vi.fn(async () => ({ id: "sso-owner", name: "Owner", role: mocks.role }))
 }));
 
 vi.mock("@/lib/users/store", () => ({

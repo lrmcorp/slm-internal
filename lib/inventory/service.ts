@@ -197,13 +197,9 @@ export async function resolveProduct(tx: Tx, ref: ProductRefInput & { unitsPerKo
   if (!product) {
     throw new InventoryError("NOT_FOUND", `Produk ${ref.sku || ref.productId || `ERP #${ref.erpProductId}`} tidak ditemukan di master inventory.`, 404, ref);
   }
-  // Isi per koli yang masih kosong boleh diisi dari dokumen stok, hanya oleh yang berhak mengubah Master Barang.
-  // Yang sudah terisi tidak diubah di sini (itemQuantity menolak nilai yang berbeda).
+  // Isi per koli hanya diatur di Master Barang; dokumen stok tidak pernah mengisinya.
   if (ref.unitsPerKoli != null && product.unitsPerKoli == null) {
-    if (!actor?.canEditMaster) {
-      throw new InventoryError("VALIDATION", `Isi per koli ${product.sku} belum diatur. Hanya yang punya akses Master Barang yang boleh mengisinya; isi jumlah di kolom Lepas atau minta Super Admin mengisinya.`, 403, { sku: product.sku });
-    }
-    return tx.inventoryProduct.update({ where: { id: product.id }, data: { unitsPerKoli: ref.unitsPerKoli } });
+    throw new InventoryError("VALIDATION", `Isi per koli ${product.sku} belum diatur. Isi dulu di Master Barang, atau masukkan jumlahnya di kolom Lepas.`, 403, { sku: product.sku });
   }
   return product;
 }
@@ -528,15 +524,17 @@ export type MovementQuery = {
 export async function listMovements(query: MovementQuery = {}) {
   const page = Math.max(1, Math.floor(query.page || 1));
   const pageSize = Math.min(500, Math.max(1, Math.floor(query.pageSize || 50)));
-  const to = query.to ? new Date(query.to) : undefined;
-  if (to && /^\d{4}-\d{2}-\d{2}$/.test(query.to!)) to.setUTCHours(23, 59, 59, 999);
+  // Tanggal tanpa jam berarti hari itu di WIB.
+  const isDay = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value);
+  const to = query.to ? new Date(isDay(query.to) ? `${query.to}T23:59:59.999+07:00` : query.to) : undefined;
+  const from = query.from ? new Date(isDay(query.from) ? `${query.from}T00:00:00+07:00` : query.from) : undefined;
   const where: Prisma.InventoryMovementWhereInput = {
     productId: query.productId,
     product: query.sku ? { sku: query.sku } : undefined,
     locationId: query.locationId,
     type: query.type,
     referenceNumber: query.referenceNumber ? { contains: query.referenceNumber, mode: "insensitive" } : undefined,
-    movementDate: query.from || to ? { gte: query.from ? new Date(query.from) : undefined, lte: to } : undefined
+    movementDate: from || to ? { gte: from, lte: to } : undefined
   };
   const [total, rows] = await Promise.all([
     prisma.inventoryMovement.count({ where }),

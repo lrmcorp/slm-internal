@@ -151,9 +151,9 @@ export async function fetchSnapshotCaptureDate(
 
   try {
     const parsed = new URL(targetUrl);
-    if (!parsed.searchParams.has("token")) {
-      parsed.searchParams.set("token", CCTV_TOKEN);
-    }
+    // Kunci hanya dikirim ke server CCTV sendiri.
+    if (parsed.host !== new URL(CCTV_BASE_URL).host) return null;
+    parsed.searchParams.set("token", CCTV_TOKEN);
     const res = await fetch(parsed.toString(), {
       method: "HEAD",
       headers: {

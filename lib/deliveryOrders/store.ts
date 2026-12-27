@@ -196,7 +196,8 @@ export async function syncDeliveryOrderForSale(
       const currentItems = targetDo.items || [];
       const hasMissingItems = currentItems.length === 0 && itemsToCreate.length > 0;
       const salesItemIds = new Set((sale.items || []).map((i) => i.id));
-      const hasStaleItems = currentItems.some((i) => !salesItemIds.has(i.salesRecordItemId));
+      const soldQuantity = new Map((sale.items || []).map((i) => [i.id, Number(i.quantity)]));
+      const hasStaleItems = currentItems.some((i) => !salesItemIds.has(i.salesRecordItemId) || soldQuantity.get(i.salesRecordItemId) !== Number(i.quantity));
 
       if (hasMissingItems || hasStaleItems) {
         const shippedMap = new Map<string, { quantity: number; isShipped: boolean; shippedQuantity: any; shippedAt: any }>();

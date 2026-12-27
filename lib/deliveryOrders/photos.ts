@@ -1,3 +1,5 @@
+import { toEvidenceProxyUrl } from "@/lib/cctv/evidenceUrl";
+
 /**
  * Helper utilities for parsing and serializing Delivery Order receipt photos.
  * Guarantees 100% backward-compatibility between legacy single-URL strings
@@ -9,21 +11,7 @@ export function sanitizeReceiptPhotoUrl(url: string | null | undefined): string 
   const trimmed = url.trim();
   if (!trimmed) return null;
 
-  if (trimmed.startsWith("/api/cctv/evidence")) {
-    return trimmed;
-  }
-
-  if (
-    trimmed.includes("localhost:8000") ||
-    trimmed.includes("127.0.0.1:8000") ||
-    /^https?:\/\/[^/]+:8000\/(labels|api\/v1\/slm\/evidence)\//.test(trimmed) ||
-    trimmed.startsWith("/labels/") ||
-    trimmed.startsWith("/api/v1/slm/evidence")
-  ) {
-    return `/api/cctv/evidence?url=${encodeURIComponent(trimmed)}`;
-  }
-
-  return trimmed;
+  return toEvidenceProxyUrl(trimmed);
 }
 
 export function parseReceiptPhotos(
@@ -75,4 +63,11 @@ export function getFirstReceiptPhoto(
 ): string | undefined {
   const photos = parseReceiptPhotos(raw);
   return photos.length > 0 ? photos[0] : undefined;
+}
+
+/** Foto CCTV terbaru menggantikan foto CCTV lama saja; foto yang diunggah petugas tetap ada. */
+export function mergeCctvReceiptPhoto(existing: string | null | undefined, cctvPhoto: string): string {
+  const isCctv = (url: string) => url.startsWith("/api/cctv/evidence") || url.includes("/cctv-pack-");
+  const staffPhotos = parseReceiptPhotos(existing).filter((url) => !isCctv(url) && url !== cctvPhoto);
+  return serializeReceiptPhotos([...staffPhotos, cctvPhoto]);
 }

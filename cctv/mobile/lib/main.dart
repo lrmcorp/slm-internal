@@ -160,7 +160,10 @@ class _CctvAppState extends State<CctvApp> {
   }
 
   Future<void> _logout() async {
-    try { await api.post('/api/logout', {}); } catch (_) {}
+    String? device;
+    // HP yang sudah keluar akun tidak boleh terus menerima peringatan.
+    try { if (pushConfigured) device = await FirebaseMessaging.instance.getToken(); } catch (_) {}
+    try { await api.post('/api/logout', {if (device != null) 'device_token': device}); } catch (_) {}
     await secureStorage.delete(key: 'api_token');
     setState(() => api.token = null);
   }

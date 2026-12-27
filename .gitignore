@@ -43,3 +43,4 @@ audit-output/
 
 # Penanda deploy CCTV yang belum selesai (cctv/scripts/vps-auto-deploy.sh)
 /.cctv-deploy-pending
+/.cctv-deployed-rev

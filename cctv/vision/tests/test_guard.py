@@ -28,6 +28,12 @@ class PeopleInZoneTest(unittest.TestCase):
         self.assertEqual([], people_in_zone(people, None))
         self.assertEqual([], people_in_zone(people, [[0, 0], [1, 1]]))
 
+    def test_person_cut_off_by_the_frame_edge_is_still_inside(self):
+        people = [{"box": [0.4, 0.5, 0.6, 1.0], "score": 0.9}]
+        for bottom in (1.0, 0.985):
+            self.assertEqual(1, len(people_in_zone(people, [[0, 0], [1, 0], [1, bottom], [0, bottom]])))
+        self.assertEqual([], people_in_zone(people, [[0, 0], [1, 0], [1, 0.9], [0, 0.9]]))
+
 
 class PersonDetectorTest(unittest.TestCase):
     def test_finds_the_person_in_a_photo_and_nothing_in_an_empty_frame(self):
@@ -39,6 +45,16 @@ class PersonDetectorTest(unittest.TestCase):
         self.assertLess(x1, 0.2)
         self.assertGreater(y2, 0.8)
         self.assertEqual([], detector.detect(np.full((360, 640, 3), 128, np.uint8)))
+
+    def test_squeezed_dvr_frame_keeps_the_person_and_the_box_position(self):
+        scene = np.full((1080, 1920, 3), 120, np.uint8)
+        scene[380:1080, 900:1600] = cv2.resize(cv2.imread(FIXTURE), (700, 700))
+        found = PersonDetector().detect(cv2.resize(scene, (960, 1080), interpolation=cv2.INTER_AREA))
+        self.assertEqual(1, len(found))
+        self.assertGreater(found[0]["score"], 0.6)
+        x1, y1, x2, y2 = found[0]["box"]
+        self.assertTrue(900 / 1920 - 0.03 < x1 < x2 < 1600 / 1920 + 0.03, found[0]["box"])
+        self.assertGreater(y2, 0.95)
 
 
 class GuardCheckTest(unittest.TestCase):

@@ -34,7 +34,7 @@ class SlmMatcher
         $minConfidence = (float) config('cctv.min_confidence', 0.90);
         $minDwellSeconds = (int) config('cctv.min_dwell_seconds', 0);
         $recordedDwell = ($label->first_seen_at && $label->last_seen_at)
-            ? $label->last_seen_at->diffInSeconds($label->first_seen_at)
+            ? (int) $label->first_seen_at->diffInSeconds($label->last_seen_at)
             : 0;
         $effectiveDwell = max($dwellSeconds, $recordedDwell);
         $isDwellMet = ($minDwellSeconds <= 0) || ($effectiveDwell >= $minDwellSeconds);
@@ -98,7 +98,8 @@ class SlmMatcher
                 $updateData['field_three'] = config('cctv.default_store_label', 'Aneka Jaya');
             }
             if ($matched && config('cctv.auto_sync_packing')) {
-                if ((float) $label->confidence >= $minConfidence) {
+                // Konfirmasi operator tidak ditimpa: penyelesaian packing manual membutuhkannya.
+                if ((float) $label->confidence >= $minConfidence && $label->review_status !== 'confirmed') {
                     $updateData['review_status'] = 'auto_verified';
                 }
                 $isNowVerified = $isVerified || ((float) $label->confidence >= $minConfidence);

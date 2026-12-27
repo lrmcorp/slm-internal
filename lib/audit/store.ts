@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { headers } from "next/headers";
 import { getCurrentUser } from "@/lib/auth/session";
-import type { Role } from "@/lib/auth/roles";
+import { can, rolesOf, type Role } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db/prisma";
 import type { Prisma } from "@prisma/client";
 
@@ -36,6 +36,8 @@ export type AuditLog = {
 
 export type AuditListFilters = {
   role?: Role;
+  /** Role tambahan: cakupan mengikuti role yang paling luas aksesnya ke audit. */
+  extraRoles?: readonly Role[] | null;
   from?: string;
   to?: string;
   entityType?: string;
@@ -79,7 +81,7 @@ function clampPageSize(value?: number) {
 
 function normalizeDateBoundary(value?: string, endOfDay = false) {
   if (!value) return null;
-  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}`);
+  const date = new Date(`${value}T${endOfDay ? "23:59:59.999" : "00:00:00.000"}+07:00`);
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
@@ -250,6 +252,13 @@ export async function recordAudit(entry: Omit<AuditLog, "id" | "createdAt" | "us
   await appendAudit(audit);
 }
 
+/** Role yang benar-benar memberi izin audit; Admin + Manager tetap dibatasi seperti Manager. */
+function auditScopeRole(options?: Pick<AuditListFilters, "role" | "extraRoles">): Role | undefined {
+  if (!options?.role) return undefined;
+  const granting = rolesOf({ role: options.role, extraRoles: options.extraRoles }).filter((role) => can(role, "audit.view"));
+  return granting.find((role) => role !== "MANAGER" && role !== "FINANCE") ?? granting[0] ?? options.role;
+}
+
 function filterAuditForRole(entries: AuditLog[], role?: Role) {
   if (role === "MANAGER") return entries.filter((entry) => entry.entityType === "approval" || ["approve", "reject"].includes(entry.action));
   if (role === "FINANCE") return entries.filter((entry) => entry.entityType === "tempo" || ["mark_paid", "partial_paid"].includes(entry.action));
@@ -300,10 +309,11 @@ function buildAuditWhere(options?: AuditListFilters): Prisma.AuditLogWhereInput 
       { reason: { contains, mode: "insensitive" } }
     ];
   }
-  if (options?.role === "MANAGER") {
+  const scopeRole = auditScopeRole(options);
+  if (scopeRole === "MANAGER") {
     where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), { OR: [{ entityType: "approval" }, { action: { in: ["approve", "reject"] } }] }];
   }
-  if (options?.role === "FINANCE") {
+  if (scopeRole === "FINANCE") {
     where.AND = [...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []), { OR: [{ entityType: "tempo" }, { action: { in: ["mark_paid", "partial_paid"] } }] }];
   }
   return where;
@@ -344,7 +354,7 @@ export async function listAuditPaginated(options?: AuditListFilters): Promise<Au
       createdAt: entry.createdAt
     }) as AuditLog);
   const withoutTestEntries = process.env.NODE_ENV === "test" ? storedEntries.filter((entry) => !entry.reason?.toLowerCase().includes("mock")) : storedEntries;
-  const roleScoped = filterAuditForRole(withoutTestEntries, options?.role);
+  const roleScoped = filterAuditForRole(withoutTestEntries, auditScopeRole(options));
   const filtered = applyAuditFilters(roleScoped, options);
   const start = (page - 1) * pageSize;
   return {

@@ -11,14 +11,15 @@ class SendSlmWebhookNotification implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public int $tries = 8;
     public int $timeout = 15;
 
     public function __construct(public array $eventData) {}
 
     public function backoff(): array
     {
-        return [10, 60, 300];
+        // SLM yang sedang dipasang ulang atau mati beberapa jam tidak boleh menghilangkan kejadian.
+        return [10, 60, 300, 900, 1800, 3600, 7200];
     }
 
     public function handle(): void
@@ -66,8 +67,8 @@ class SendSlmWebhookNotification implements ShouldQueue
             }
 
             Log::warning('SLM Webhook response failed: HTTP ' . $response->status() . ' from ' . $url . ' - ' . $response->body());
-            if ($response->serverError()) {
-                throw new \RuntimeException('SLM ERP responded with server error HTTP ' . $response->status());
+            if ($response->serverError() || in_array($response->status(), [401, 408, 429], true)) {
+                throw new \RuntimeException('SLM ERP responded with HTTP ' . $response->status());
             }
         } catch (\Throwable $e) {
             Log::error('SLM Webhook Delivery Error: ' . $e->getMessage());

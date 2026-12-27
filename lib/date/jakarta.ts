@@ -85,6 +85,12 @@ export function formatJakartaDateTimeCompact(value: string | Date = new Date()) 
   }).format(date).replace(",", "");
 }
 
+/** Jam dan menit saja, contoh: 08.05. */
+export function formatJakartaTime(value: string | Date = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  return new Intl.DateTimeFormat("id-ID", { timeZone: TIME_ZONE, hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+}
+
 export function jakartaDateFromKey(value?: string | null) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value || "") ? value as string : jakartaDateKey();
 }

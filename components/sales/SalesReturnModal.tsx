@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { jakartaDateKey } from "@/lib/date/jakarta";
 
 interface SaleItemRef {
   id?: string;
@@ -10,6 +11,8 @@ interface SaleItemRef {
   quantity: number;
   unit?: string;
   unitPrice: number;
+  /** Diskon seluruh baris nota; ikut dikurangi sesuai jumlah yang diretur. */
+  discount?: number;
   unitCostPrice?: number;
 }
 
@@ -32,7 +35,7 @@ export function SalesReturnModal({
 }: SalesReturnModalProps) {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
-  const [returnDate, setReturnDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [returnDate, setReturnDate] = useState(() => jakartaDateKey(new Date()));
   const [refundMethod, setRefundMethod] = useState<"REDUCE_RECEIVABLE" | "REFUND_CASH">(
     isTempo ? "REDUCE_RECEIVABLE" : "REFUND_CASH"
   );
@@ -47,6 +50,7 @@ export function SalesReturnModal({
       maxQty: it.quantity,
       quantity: 0,
       unitPrice: it.unitPrice,
+      discount: it.discount || 0,
       unitCostPrice: it.unitCostPrice || 0,
       reason: ""
     }))
@@ -73,7 +77,8 @@ export function SalesReturnModal({
   };
 
   const activeItems = returnItems.filter((it) => it.quantity > 0);
-  const totalReturnAmount = activeItems.reduce((acc, it) => acc + it.quantity * it.unitPrice, 0);
+  const lineAmount = (it: (typeof returnItems)[number]) => it.quantity * it.unitPrice - (it.maxQty > 0 ? Math.round((it.discount * it.quantity) / it.maxQty) : 0);
+  const totalReturnAmount = activeItems.reduce((acc, it) => acc + lineAmount(it), 0);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -186,7 +191,6 @@ export function SalesReturnModal({
                   >
                     {isTempo && <option value="REDUCE_RECEIVABLE">Potong Piutang Tempo (Kredit)</option>}
                     <option value="REFUND_CASH">Pengembalian Kas/Bank (Refund)</option>
-                    {!isTempo && <option value="REDUCE_RECEIVABLE">Potong Piutang Usaha</option>}
                   </select>
                 </div>
               </div>
@@ -245,7 +249,7 @@ export function SalesReturnModal({
                             className="w-full rounded border border-slate-200 bg-white px-2.5 py-1 text-xs"
                           />
                           <span className="shrink-0 font-mono font-bold text-slate-700">
-                            Rp {(item.quantity * item.unitPrice).toLocaleString("id-ID")}
+                            Rp {lineAmount(item).toLocaleString("id-ID")}
                           </span>
                         </div>
                       )}

@@ -62,7 +62,12 @@ export async function settlePreOrder(saleId: string, input: { paymentMethod: "Ca
       notes: input.notes?.trim() || "Pelunasan PO"
     }, { permissionChecked: true });
   } catch (error) {
-    await cancelStockRelease({ reference: stock.data.releaseReference, reason: "Pelunasan PO gagal dicatat" }).catch(() => undefined);
+    // Kembalikan stok hanya bila permintaan ini yang memotongnya dan PO memang belum lunas:
+    // dua pelunasan bersamaan memakai rilis stok yang sama.
+    const latest = await prisma.tempoReceivable.findUnique({ where: { id: tempo.id }, select: { remainingAmount: true } }).catch(() => null);
+    if (stock.data.status !== "already_released" && latest && Number(latest.remainingAmount) > 0) {
+      await cancelStockRelease({ reference: stock.data.releaseReference, reason: "Pelunasan PO gagal dicatat" }).catch(() => undefined);
+    }
     throw new PreOrderSettleError(error instanceof Error ? error.message : "Pelunasan PO gagal dicatat.");
   }
 

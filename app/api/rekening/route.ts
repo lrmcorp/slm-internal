@@ -19,7 +19,7 @@ async function validateTipeIds(tipeIds: string[]) {
 export async function GET(request: Request) {
   const access = await getCurrentRole();
   const role = primaryRole(access);
-  if (!can(access, "settings.rekening.manage") && !canListRekening(role)) return NextResponse.json({ success: false, message: "Tidak punya akses lihat Rekening." }, { status: 403 });
+  if (!can(access, "settings.rekening.manage") && !canListRekening(access)) return NextResponse.json({ success: false, message: "Tidak punya akses lihat Rekening." }, { status: 403 });
   const { searchParams } = new URL(request.url);
   const tipeId = searchParams.get("tipeId");
   const all = await listRekeningAccounts();

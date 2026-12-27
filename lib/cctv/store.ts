@@ -2,6 +2,7 @@ import "server-only";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { prisma } from "@/lib/db/prisma";
+import { toEvidenceProxyUrl } from "@/lib/cctv/evidenceUrl";
 import { getCctvSystemStatus } from "@/lib/cctv/client";
 import { jakartaDateKey } from "@/lib/date/jakarta";
 
@@ -28,24 +29,7 @@ export function sanitizeCctvEvidenceUrl(url: string | null | undefined): string 
     return trimmed;
   }
 
-  // 2. Jika URL sudah mengarah ke proxy internal Next.js
-  if (trimmed.startsWith("/api/cctv/evidence")) {
-    return trimmed;
-  }
-
-  // 3. Jika URL adalah URL internal server CCTV atau localhost (misal http://localhost:8000/..., http://<ip-server>:8000/labels/...)
-  // atau path relatif seperti /labels/34
-  if (
-    trimmed.includes("localhost:8000") ||
-    trimmed.includes("127.0.0.1:8000") ||
-    /^https?:\/\/[^/]+:8000\/(labels|api\/v1\/slm\/evidence)\//.test(trimmed) ||
-    trimmed.startsWith("/labels/") ||
-    trimmed.startsWith("/api/v1/slm/evidence")
-  ) {
-    return `/api/cctv/evidence?url=${encodeURIComponent(trimmed)}`;
-  }
-
-  return trimmed;
+  return toEvidenceProxyUrl(trimmed);
 }
 
 export const sanitizeLocalPhotoUrl = sanitizeCctvEvidenceUrl;

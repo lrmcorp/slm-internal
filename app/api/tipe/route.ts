@@ -9,7 +9,7 @@ import { tipeCreateSchema, tipeUpdateSchema, validationMessage } from "@/lib/val
 export async function GET() {
   const access = await getCurrentRole();
   const role = primaryRole(access);
-  if (!canViewMasterData(role) && !can(access, "settings.tipe.manage")) return NextResponse.json({ success: false, message: "Tidak punya akses lihat Tipe." }, { status: 403 });
+  if (!canViewMasterData(access) && !can(access, "settings.tipe.manage")) return NextResponse.json({ success: false, message: "Tidak punya akses lihat Tipe." }, { status: 403 });
   const types = await listBookkeepingTypes();
   return NextResponse.json({ success: true, data: types });
 }

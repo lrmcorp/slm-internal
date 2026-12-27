@@ -36,8 +36,9 @@ describe("CCTV HTTPS Proxy & Evidence Relay Integration", () => {
         "http://localhost:8000/api/v1/slm/evidence/label-snapshot/34?token=test-token";
       const sanitized = sanitizeCctvEvidenceUrl(rawUrl);
 
+      // Kunci server tidak boleh sampai ke browser.
       expect(sanitized).toBe(
-        `/api/cctv/evidence?url=${encodeURIComponent(rawUrl)}`
+        `/api/cctv/evidence?url=${encodeURIComponent(rawUrl.replace("?token=test-token", ""))}`
       );
     });
 

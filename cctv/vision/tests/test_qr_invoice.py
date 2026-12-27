@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import cv2
+import numpy as np
 from worker import ocr, qr_stats_snapshot_and_reset
 
 
@@ -45,6 +46,16 @@ class QrInvoiceTest(unittest.TestCase):
             self.assertEqual('061026-23', label['field_one'])
             self.assertIsNone(label['field_two'])
             self.assertIsNone(label['field_three'])
+
+    @patch.dict(os.environ, {'CCTV_LABEL_MODE': 'qr', 'CCTV_AI_API_KEY': '', 'CCTV_LABEL_ROI': ''})
+    def test_squeezed_dvr_frame_is_straightened(self):
+        code = cv2.resize(qr('261226-07'), (300, 300), interpolation=cv2.INTER_NEAREST)
+        scene = np.full((1080, 1920, 3), 150, np.uint8)
+        scene[200:500, 400:700] = code
+        qr_stats_snapshot_and_reset()
+        label = ocr(cv2.resize(scene, (960, 1080), interpolation=cv2.INTER_AREA))
+        self.assertEqual('261226-07', label['field_one'])
+        self.assertEqual(1, qr_stats_snapshot_and_reset()['terbaca'])
 
     @patch.dict(os.environ, {'CCTV_LABEL_MODE': 'qr'})
     def test_url_is_not_an_invoice(self):

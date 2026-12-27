@@ -23,6 +23,38 @@ class Camera extends Model
         ],
     ];
 
+    /** @return int[] Nomor kanal dari CCTV_CHANNELS, mis. "1-16" atau "1,2,5-8". */
+    public static function extraChannels(): array
+    {
+        $found = [];
+        foreach (explode(',', str_replace(' ', '', (string) config('cctv.channels'))) as $part) {
+            if (preg_match('/^(\d{1,2})(?:-(\d{1,2}))?$/', $part, $m)) {
+                $found = array_merge($found, range((int) $m[1], max((int) $m[1], (int) ($m[2] ?? $m[1]))));
+            }
+        }
+
+        return array_values(array_unique(array_filter($found, fn ($n) => $n >= 1 && $n <= 32)));
+    }
+
+    public static function registerExtraChannels(): void
+    {
+        foreach (self::extraChannels() as $channel) {
+            self::firstOrCreate(['stream_env_key' => "CCTV_CAMERA_{$channel}_URL"], ['name' => "Camera {$channel}"]);
+        }
+    }
+
+    /** Nomor kanal di DVR, dari alamat kamera atau dari CCTV_CHANNELS. */
+    public function dvrChannel(): ?int
+    {
+        $key = (string) ($this->stream_env_key ?: 'CCTV_CAMERA_'.$this->id.'_URL');
+        $url = (string) (getenv($key) ?: ($_ENV[$key] ?? ''));
+        if ($url !== '') {
+            return preg_match('#/Streaming/Channels/([0-9]+)0[1-9](?:[?].*)?$#', $url, $m) ? (int) $m[1] : null;
+        }
+
+        return preg_match('/^CCTV_CAMERA_(\d+)_URL$/', $key, $m) && in_array((int) $m[1], self::extraChannels(), true) ? (int) $m[1] : null;
+    }
+
     protected static function booted(): void
     {
         static::creating(function (Camera $camera) {
@@ -45,11 +77,29 @@ class Camera extends Model
             'guard_enabled' => 'boolean', 'guard_days' => 'array', 'speaker_enabled' => 'boolean'];
     }
 
+    public function hasZone(string $type): bool
+    {
+        return in_array($type, array_column((array) $this->zones, 'type'), true);
+    }
+
+    /** Zona bawaan seluruh gambar tidak punya "luar toko", jadi barang keluar tidak akan pernah terdeteksi. */
+    public function pathZonesReady(): bool
+    {
+        $points = array_column((array) $this->zones, 'points', 'type');
+        if (!$this->zones_approved_at || !isset($points['store_boundary'], $points['box_area'], $points['packing_route'])) {
+            return false;
+        }
+        $full = json_encode(self::DEFAULT_FULL_FRAME_ZONES[0]['points'], JSON_PRESERVE_ZERO_FRACTION);
+        $isFull = fn ($zone) => json_encode(array_map(fn ($p) => array_map('floatval', $p), $zone), JSON_PRESERVE_ZERO_FRACTION) === $full;
+        return !$isFull($points['store_boundary']) && !$isFull($points['packing_route']);
+    }
+
     public function applyFullFrameZones(bool $autoApprove = true): self
     {
-        // Area terlarang tetap dipertahankan; full-frame hanya mengganti zona deteksi paket.
-        $restricted = array_values(array_filter((array) $this->zones, fn ($zone) => ($zone['type'] ?? null) === 'restricted_zone'));
-        $this->zones = array_merge(self::DEFAULT_FULL_FRAME_ZONES, $restricted);
+        // Full-frame hanya mengganti tiga zona deteksi paket; zona lain yang sudah digambar dipertahankan.
+        $replaced = array_column(self::DEFAULT_FULL_FRAME_ZONES, 'type');
+        $kept = array_values(array_filter((array) $this->zones, fn ($zone) => !in_array($zone['type'] ?? null, $replaced, true)));
+        $this->zones = array_merge(self::DEFAULT_FULL_FRAME_ZONES, $kept);
         if ($autoApprove) {
             $this->zones_approved_at = now();
             $this->status = 'active';

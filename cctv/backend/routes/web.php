@@ -75,6 +75,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/cameras/{camera}', fn (Camera $camera) => view('camera', ['camera' => $camera]))
         ->name('dashboard.camera');
     Route::post('/cameras/{camera}/reference', function (Request $request, Camera $camera) {
+        // Mengganti gambar acuan mencabut persetujuan zona, jadi hanya admin.
+        abort_unless($request->user()->is_admin, 403);
         $request->validate(['image' => 'required|image|max:4096']);
         if ($camera->reference_path) {
             \Illuminate\Support\Facades\Storage::disk('local')->delete($camera->reference_path);
@@ -147,31 +149,9 @@ Route::middleware('auth')->group(function () {
         'incident' => $incident->load('camera'),
         'deliveries' => DB::table('notification_deliveries')->where('incident_id', $incident->id)->get(),
     ]))->name('dashboard.incident');
-    Route::post('/incidents/{incident}/review', function (Request $request, Incident $incident) {
-        $data = $request->validate(['status' => 'required|in:confirmed,dismissed', 'note' => 'nullable|string|max:2000']);
-        $incident->update(['status' => $data['status'], 'review_note' => $data['note'] ?? null,
-            'reviewed_by' => Auth::id(), 'reviewed_at' => now(), 'resolved_at' => now()]);
-        if ($incident->type === 'label_needs_review' && !empty($incident->metadata['label_id'])) {
-            $label = LabelRecord::find($incident->metadata['label_id']);
-            if ($label) {
-                if ($data['status'] === 'confirmed') {
-                    $label->update([
-                        'review_status' => 'confirmed',
-                        'reviewed_by' => Auth::id(),
-                        'reviewed_at' => now(),
-                        'review_note' => $data['note'] ?? null,
-                    ]);
-                    app(\App\Services\SlmMatcher::class)->match($label);
-                } elseif ($data['status'] === 'dismissed') {
-                    $label->update([
-                        'review_status' => 'rejected',
-                        'reviewed_by' => Auth::id(),
-                        'reviewed_at' => now(),
-                        'review_note' => $data['note'] ?? null,
-                    ]);
-                }
-            }
-        }
+    Route::post('/incidents/{incident}/review', function (Request $request, Incident $incident,
+        \App\Http\Controllers\Api\CctvController $controller) {
+        $controller->review($request, $incident);
         return back();
     });
 

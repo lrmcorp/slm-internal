@@ -206,7 +206,7 @@
                             <td>{{ $incident->camera?->name ?? 'Kamera' }}</td>
                             <td>
                                 <a href="{{ route('dashboard.incident', $incident) }}">
-                                    <strong>{{ $incident->type === 'anomaly' ? 'Dugaan Anomali' : ($incident->type === 'person_absent' ? 'Track Tidak Terlihat' : ($incident->type === 'label_needs_review' ? 'Verifikasi Resi/Label' : 'Pemantauan Terhenti')) }}</strong>
+                                    <strong>{{ $incident->type === 'anomaly' ? 'Area packing perlu dicek' : ($incident->type === 'person_absent' ? 'Track Tidak Terlihat' : ($incident->type === 'label_needs_review' ? 'Verifikasi Resi/Label' : 'Pemantauan Terhenti')) }}</strong>
                                 </a>
                             </td>
                             <td>{{ $incident->reason }}</td>
@@ -290,7 +290,7 @@
                 <div>
                     <label for="incident_type">Jenis Kejadian</label>
                     <select id="incident_type" name="incident_type">
-                        <option value="anomaly">Dugaan Anomali</option>
+                        <option value="anomaly">Area packing perlu dicek</option>
                         <option value="camera_offline">Kamera Terhenti</option>
                         <option value="person_absent">Track Tidak Terlihat</option>
                         <option value="worker_offline">Proses AI Terhenti</option>
@@ -340,7 +340,7 @@
                                 <td>{{ $rule->email }}</td>
                                 <td>
                                     <span class="badge">
-                                        {{ ['anomaly' => 'Dugaan Anomali', 'camera_offline' => 'Kamera Terhenti', 'person_absent' => 'Track Tidak Terlihat', 'worker_offline' => 'Proses AI Terhenti'][$rule->incident_type] ?? $rule->incident_type }}
+                                        {{ ['anomaly' => 'Area packing perlu dicek', 'camera_offline' => 'Kamera Terhenti', 'person_absent' => 'Track Tidak Terlihat', 'worker_offline' => 'Proses AI Terhenti'][$rule->incident_type] ?? $rule->incident_type }}
                                     </span>
                                 </td>
                                 <td><strong>{{ ucfirst($rule->channel) }}</strong></td>

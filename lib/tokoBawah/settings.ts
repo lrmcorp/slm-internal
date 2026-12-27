@@ -16,7 +16,8 @@ export type TokoBawahSettings = {
 const newToken = () => randomBytes(18).toString("base64url");
 
 export async function getTokoBawahSettings(): Promise<TokoBawahSettings> {
-  const row = await prisma.appSetting.findUnique({ where: { key: KEY } }).catch(() => null);
+  // Gagal membaca database tidak boleh dianggap "belum diatur": link lama akan tertimpa token baru.
+  const row = await prisma.appSetting.findUnique({ where: { key: KEY } });
   let parsed: Partial<TokoBawahSettings> = {};
   try { parsed = row ? JSON.parse(row.value) : {}; } catch { parsed = {}; }
   const settings = { phone: parsed.phone ?? "", token: parsed.token ?? "", baseUrl: parsed.baseUrl ?? "" };

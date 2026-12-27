@@ -82,6 +82,8 @@ export type BalanceSheetLiabilities = {
 export type BalanceSheetEquity = {
   lines: StatementAccountLine[];
   paidInCapital: number;
+  /** Prive dan akun ekuitas lain. */
+  otherEquity: number;
   retainedEarnings: number;
   currentEarnings: number; // Laba periode berjalan dari pendapatan - beban
   totalEquity: number;
@@ -102,7 +104,8 @@ export async function getIncomeStatement(filters: {
   endDate?: string;
   tipeId?: string;
 } = {}): Promise<IncomeStatementResult> {
-  const allAccounts = await listAccounts({ isActive: true });
+  // Akun nonaktif tetap dihitung selama punya jurnal; akun tanpa mutasi dilewati di bawah.
+  const allAccounts = await listAccounts();
 
   const today = new Date();
   const year = today.getFullYear();
@@ -294,7 +297,8 @@ export async function getBalanceSheet(filters: {
   asOfDate?: string;
   tipeId?: string;
 } = {}): Promise<BalanceSheetResult> {
-  const allAccounts = await listAccounts({ isActive: true });
+  // Akun nonaktif tetap dihitung selama punya jurnal; akun tanpa mutasi dilewati di bawah.
+  const allAccounts = await listAccounts();
 
   const today = new Date();
   const defaultAsOf = jakartaDateKey(today);
@@ -452,7 +456,9 @@ export async function getBalanceSheet(filters: {
 
   // Laba periode berjalan = Pendapatan kumulatif - Beban kumulatif
   const currentEarnings = cumulativeRevenue - cumulativeExpenses;
-  const totalEquity = paidInCapital + retainedEarnings + currentEarnings;
+  // Prive dan akun ekuitas buatan sendiri ikut dihitung, bukan hanya modal dan laba ditahan.
+  const otherEquity = equityLines.reduce((sum, line) => sum + line.amount, 0) - paidInCapital - retainedEarnings;
+  const totalEquity = paidInCapital + retainedEarnings + otherEquity + currentEarnings;
 
   const totalLiabilitiesAndEquity = totalLiabilities + totalEquity;
   const diff = Math.abs(totalAssets - totalLiabilitiesAndEquity);
@@ -479,6 +485,7 @@ export async function getBalanceSheet(filters: {
     equity: {
       lines: equityLines,
       paidInCapital,
+      otherEquity,
       retainedEarnings,
       currentEarnings,
       totalEquity

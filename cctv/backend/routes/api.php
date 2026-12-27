@@ -4,12 +4,18 @@ use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\CctvController;
 use App\Http\Controllers\Api\IngestController;
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\PeopleController;
 use App\Http\Controllers\Api\PresenceController;
+use App\Http\Controllers\Api\ShopMomentController;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1');
 
 Route::prefix('ingest')->middleware('cctv.ingest')->group(function () {
     Route::get('/cameras/{camera}/config', [IngestController::class, 'config']);
+    Route::post('/people/sync', [PeopleController::class, 'sync']);
+    Route::post('/people/events', [PeopleController::class, 'events']);
+    Route::post('/people/candidates', [PeopleController::class, 'candidate']);
+    Route::post('/people/moments', [ShopMomentController::class, 'store']);
     Route::post('/cameras/{camera}/observations', [PresenceController::class, 'ingest']);
     Route::post('/cameras/{camera}/heartbeat', [IngestController::class, 'heartbeat']);
     Route::post('/cameras/{camera}/labels', [IngestController::class, 'label']);
@@ -51,6 +57,14 @@ Route::prefix('v1/slm')->middleware('slm.auth')->group(function () {
     Route::get('/invoices/{invoice}', [\App\Http\Controllers\Api\SlmExternalController::class, 'invoice'])->where('invoice', '.*');
     Route::get('/events', [\App\Http\Controllers\Api\SlmExternalController::class, 'events']);
     Route::get('/packing/summary', [\App\Http\Controllers\Api\SlmExternalController::class, 'packingSummary']);
+    Route::get('/people/report', [PeopleController::class, 'report']);
+    Route::get('/people/moments', [ShopMomentController::class, 'index']);
+    Route::get('/people/moments/{moment}/photo', [ShopMomentController::class, 'photo']);
+    Route::delete('/people/moments/{moment}', [ShopMomentController::class, 'destroy']);
+    Route::get('/people/staff', [PeopleController::class, 'staff']);
+    Route::put('/people/staff/{profile}', [PeopleController::class, 'update']);
+    Route::delete('/people/staff/{profile}', [PeopleController::class, 'destroy']);
+    Route::get('/people/staff/{profile}/photo', [PeopleController::class, 'photo']);
     Route::post('/announce', [\App\Http\Controllers\Api\SlmExternalController::class, 'announce']);
     Route::match(['GET', 'OPTIONS'], '/evidence/{kind}/{id}', [\App\Http\Controllers\Api\SlmExternalController::class, 'evidence']);
 });

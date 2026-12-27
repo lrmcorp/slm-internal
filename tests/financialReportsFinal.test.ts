@@ -300,10 +300,11 @@ describe("Fase 5: Simpanan Karyawan, Struktur Organisasi, & Laporan Keuangan Fin
         balanceSheet.liabilities.totalLongTermLiabilities;
       expect(balanceSheet.liabilities.totalLiabilities).toBe(expectedLiabilities);
 
-      // Total Ekuitas = PaidIn + Retained + CurrentEarnings
+      // Total Ekuitas = PaidIn + Retained + Prive/lainnya + CurrentEarnings
       const expectedEquity =
         balanceSheet.equity.paidInCapital +
         balanceSheet.equity.retainedEarnings +
+        balanceSheet.equity.otherEquity +
         balanceSheet.equity.currentEarnings;
       expect(balanceSheet.equity.totalEquity).toBe(expectedEquity);
 

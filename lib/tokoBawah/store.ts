@@ -318,7 +318,9 @@ export async function dismissRequests(ids: string[]) {
 }
 
 export async function cancelRequest(id: string) {
-  const updated = await prisma.tokoBawahRequest.updateMany({ where: { id, status: "menunggu" }, data: { status: "batal" } });
+  // "diabaikan" untuk pesanan dari nota: "batal" akan dihidupkan lagi setiap nota disimpan ulang.
+  const row = await prisma.tokoBawahRequest.findUnique({ where: { id }, select: { salesRecordId: true } });
+  const updated = await prisma.tokoBawahRequest.updateMany({ where: { id, status: "menunggu" }, data: { status: row?.salesRecordId ? "diabaikan" : "batal" } });
   if (!updated.count) throw new TokoBawahError("Pesanan sudah diisi atau dibatalkan.", 409);
 }
 

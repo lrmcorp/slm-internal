@@ -215,6 +215,16 @@ export async function notifyWarehouseShortage(requestId: string) {
   }
 }
 
+/** Laporan harian CCTV dan wajah baru yang menunggu nama. Tidak pernah melempar error. */
+export async function notifyCctvStaff(message: { title: string; body: string; tag: string }) {
+  if (!pushConfig().enabled) return;
+  try {
+    await sendPushToRoles(PUSH_AUDIENCE.cctvAlert, { ...message, url: "/reports/cctv/staf" });
+  } catch (error) {
+    console.error("[push] laporan staf CCTV gagal:", error instanceof Error ? error.message : error);
+  }
+}
+
 /** Kejadian CCTV yang perlu segera dilihat pemilik (area terlarang, anomali meja packing). Tidak pernah melempar error. */
 export async function notifyCctvAlert(alert: { eventId?: string | null; title?: string | null; message?: string | null; cameraName?: string | null }) {
   if (!pushConfig().enabled) return;

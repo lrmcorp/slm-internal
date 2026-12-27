@@ -1,6 +1,7 @@
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -44,6 +45,17 @@ class WorkerEvidenceTest(unittest.TestCase):
             self.assertEqual("tracking-123", sent[0][1]["source_event_id"])
             self.assertEqual(b"photo", sent[0][2])
             self.assertEqual(b"video", sent[0][3])
+
+
+@unittest.skipIf(Worker is None, "Run in the vision container for OpenCV")
+class MultipartBooleanTest(unittest.TestCase):
+    def test_booleans_are_sent_as_digits_laravel_accepts(self):
+        import worker as module
+        instance = Worker.__new__(Worker)
+        instance.api, instance.camera_id, instance.token = "http://cctv.test", 1, "x"
+        with unittest.mock.patch.object(module.requests, "post") as post:
+            instance.post_background("incidents", data={"exited_boundary": True, "passed_packing_route": False, "item_count": 1})
+        self.assertEqual(post.call_args.kwargs["data"], {"exited_boundary": 1, "passed_packing_route": 0, "item_count": 1})
 
 
 @unittest.skipIf(Worker is None, "Run in the vision container for OpenCV")

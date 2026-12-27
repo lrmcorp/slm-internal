@@ -129,7 +129,7 @@ class SlmMediaAndEvidencePayloadTest extends TestCase
         $evidenceUrl = $res->json('evidence_url');
         $this->assertNotNull($evidenceUrl);
         $this->assertStringContainsString("/api/v1/slm/evidence/label-snapshot/{$label->id}", $evidenceUrl);
-        $this->assertStringContainsString("token={$this->token}", $evidenceUrl);
+        $this->assertStringNotContainsString('token=', $evidenceUrl);
     }
 
     public function test_events_endpoint_returns_evidence_url_and_clip_url(): void
@@ -267,7 +267,7 @@ class SlmMediaAndEvidencePayloadTest extends TestCase
         Http::assertSent(function ($request) use ($label) {
             return $request->url() === 'https://mkr.lrmslm.com/api/cctv/labels/sync'
                 && str_contains($request['evidence_url'], "/api/v1/slm/evidence/label-snapshot/{$label->id}")
-                && str_contains($request['evidence_url'], "token={$this->token}")
+                && !str_contains($request['evidence_url'], 'token=')
                 && $request['dashboard_url'] === "https://cctv.lrmslm.com/labels/{$label->id}"
                 && $request['photo_url'] === $request['evidence_url'];
         });

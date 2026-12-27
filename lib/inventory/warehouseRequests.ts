@@ -122,8 +122,11 @@ export async function processWarehouseRequest(id: string, input: ProcessRequestI
   const complete = lines.every((l) => l.fulfilled === l.requested);
   const updated = await prisma.$transaction(async (tx) => {
     const claimed = await tx.warehouseRequest.updateMany({
-      where: { id, status: "MENUNGGU" },
+      // Dibatalkan tepat saat stok sedang dipindah: stoknya sudah pindah, jadi permintaan dicatat selesai.
+      where: { id, status: transfer ? { in: ["MENUNGGU", "BATAL"] } : "MENUNGGU" },
       data: {
+        cancelledAt: null,
+        cancelReason: null,
         status: complete ? "SELESAI" : "SEBAGIAN",
         processedByUserId: actor.id,
         processedByName: actor.name,

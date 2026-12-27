@@ -151,6 +151,7 @@ export default async function SalesDetailPage({ params }: { params: Promise<{ id
                 quantity: it.quantity,
                 unit: it.unitSnapshot || "PCS",
                 unitPrice: it.unitPrice,
+                discount: it.discount || 0,
                 unitCostPrice: it.manualProduct?.costPrice || 0
               }))}
             />

@@ -34,7 +34,7 @@ export default async function ExpenseDetailPage({ params }: { params: Promise<{ 
   if (!can(access, "pengeluaran.view")) redirect("/");
   const { id } = await params;
   const expense = await getExpenseRecord(id);
-  if (!expense) redirect("/pengeluaran");
+  if (!expense || (expense.categoryCode === "salary" && !can(access, "sdm.salary.view"))) redirect("/pengeluaran");
   const canManage = can(access, "pengeluaran.manage");
 
   return (

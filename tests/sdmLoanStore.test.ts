@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => {
   txMock.auditLog = {
     create: vi.fn()
   };
+  txMock.$queryRaw = vi.fn(async () => []);
   txMock.$transaction = vi.fn(async (cb: (tx: any) => Promise<any>) => cb(txMock));
 
   return {
@@ -32,6 +33,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("@/lib/db/prisma", () => ({ prisma: mocks.prisma }));
 vi.mock("@/lib/audit/store", () => ({ recordAudit: vi.fn() }));
+vi.mock("@/lib/accounting/periodStore", () => ({ assertPeriodOpen: vi.fn() }));
 
 import { recordLoanRepayment, recordAdvanceSettlement } from "@/lib/sdm/loanStore";
 import { updateEmployee } from "@/lib/sdm/employeeStore";

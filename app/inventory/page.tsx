@@ -19,7 +19,7 @@ export default async function InventoryStockPage({ searchParams }: { searchParam
   const params = await searchParams;
   const canMovement = can(access, "inventory.movement.view");
   const canEditMaster = can(access, "inventory.master");
-  const canEditPhoto = canEditProductPhoto(role);
+  const canEditPhoto = canEditProductPhoto(access);
   const canAdjust = can(access, "inventory.adjust");
   const missingName = canEditMaster && params.missing === "1";
   const typeParam = stockViewType(params.type, role);

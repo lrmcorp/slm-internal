@@ -18,7 +18,7 @@ export default async function AdjustmentPage({ searchParams }: { searchParams: P
   return (
     <AppShell>
       <InventoryHeader title="Stock Adjustment" description="Tambah atau kurangi stok yang ada, mis. barang rusak, hilang, atau bonus. Isi angka minus untuk mengurangi." />
-      {can(access, "inventory.adjust") && <AddPanel label="Buat Adjustment" defaultOpen={Boolean(p.productId)}><InventoryDocumentForm key={p.productId ?? "new"} mode="adjustment" canSetKoli={can(access, "inventory.master")} locations={locations} products={products} initialProductId={p.productId} initialLocationId={p.locationId} /></AddPanel>}
+      {can(access, "inventory.adjust") && <AddPanel label="Buat Adjustment" defaultOpen={Boolean(p.productId)}><InventoryDocumentForm key={p.productId ?? "new"} mode="adjustment" locations={locations} products={products} initialProductId={p.productId} initialLocationId={p.locationId} /></AddPanel>}
       <div className="aj-surface overflow-x-auto">
         <table className="min-w-full text-sm">
           <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-600">

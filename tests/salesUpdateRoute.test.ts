@@ -10,9 +10,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth/session", () => ({
-  getCurrentRole: vi.fn(async () => mocks.role)
+  getCurrentRole: vi.fn(async () => mocks.role),
+  getCurrentUser: vi.fn(async () => ({ id: "u-1", name: "User", role: mocks.role }))
 }));
-vi.mock("@/lib/sales/store", () => ({ updateSalesRecord: mocks.updateSalesRecord }));
+vi.mock("@/lib/sales/store", () => ({ updateSalesRecord: mocks.updateSalesRecord, getSalesRecord: vi.fn(async () => undefined) }));
 vi.mock("@/lib/settings/erpSync", () => ({ getErpSyncSetting: mocks.getErpSyncSetting }));
 vi.mock("@/lib/erpSync/salesRetry", () => ({ retrySalesErpSync: mocks.retrySalesErpSync }));
 

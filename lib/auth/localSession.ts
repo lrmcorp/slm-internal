@@ -5,9 +5,9 @@ import { LOCAL_SESSION_COOKIE, createSessionToken, readSessionToken, sessionTtlF
 
 export { LOCAL_SESSION_COOKIE, createSessionToken, readSessionToken };
 
-export async function setLocalSessionCookie(externalId: string, role?: Role) {
+export async function setLocalSessionCookie(externalId: string, role?: Role, extraRoles?: readonly Role[]) {
   const cookieStore = await cookies();
-  const token = createSessionToken(externalId, role);
+  const token = createSessionToken(externalId, role, Date.now(), { extraRoles });
   // Umur cookie mengikuti token: role selain Super Admin berhenti di akhir jam kerja.
   const exp = readSessionToken(token)?.exp;
   const ttl = exp ? Math.max(60, exp - Math.floor(Date.now() / 1000)) : sessionTtlFor(role);

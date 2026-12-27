@@ -73,6 +73,7 @@ function toReportExpense(row: Awaited<ReturnType<typeof prisma.expenseRecord.fin
     coaId: row.coaId,
     coaNameSnapshot: row.coaNameSnapshot,
     category: row.category,
+    categoryCode: (row.categoryCode as Expense["categoryCode"]) || undefined,
     vendorName: row.vendorName,
     description: row.description,
     amount: Number(row.amount),

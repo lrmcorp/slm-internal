@@ -41,7 +41,7 @@ export function GrnPostForm({ receiptId, locations }: { receiptId: string; locat
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select aria-label="Lokasi tujuan" className={selectClass} value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+      <select aria-label="Lokasi tujuan" className={`${selectClass} max-w-full`} value={locationId} onChange={(e) => setLocationId(e.target.value)}>
         {locations.map((l) => <option key={l.id} value={l.id}>{locationLabel(l)}</option>)}
       </select>
       <button type="button" disabled={busy || !locationId} onClick={post} className={buttonClass}>{busy ? "Menyimpan..." : "Masukkan ke stok"}</button>
@@ -75,7 +75,7 @@ export function GrnPostAll({ receiptIds, locations }: { receiptIds: string[]; lo
   return (
     <div className="aj-surface mb-3 flex flex-wrap items-center gap-2 p-3">
       <span className="text-sm font-semibold text-slate-700">Masukkan semua ({receiptIds.length} GRN) ke</span>
-      <select aria-label="Lokasi tujuan semua GRN" className={selectClass} value={locationId} onChange={(e) => setLocationId(e.target.value)}>
+      <select aria-label="Lokasi tujuan semua GRN" className={`${selectClass} max-w-full`} value={locationId} onChange={(e) => setLocationId(e.target.value)}>
         {locations.map((l) => <option key={l.id} value={l.id}>{locationLabel(l)}</option>)}
       </select>
       <button type="button" disabled={busy || !locationId} onClick={postAll} className={buttonClass}>{busy ? "Menyimpan..." : "Masukkan semua"}</button>

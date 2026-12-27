@@ -90,7 +90,7 @@ describe("local credentials login", () => {
       redirectTo: "/dashboard"
     });
 
-    expect(mocks.setLocalSessionCookie).toHaveBeenCalledWith("owner", "OWNER");
+    expect(mocks.setLocalSessionCookie).toHaveBeenCalledWith("owner", "OWNER", expect.any(Array));
     expect(mocks.state.user?.failedLoginCount).toBe(0);
     expect(mocks.prisma.auditLog.create).toHaveBeenCalled();
   });

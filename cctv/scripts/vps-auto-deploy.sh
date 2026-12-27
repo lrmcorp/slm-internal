@@ -15,16 +15,20 @@ git fetch --quiet origin main
 local_rev=$(git rev-parse HEAD)
 remote_rev=$(git rev-parse origin/main)
 pending=$( [ -f "$REPO/.cctv-deploy-pending" ] && echo 1 || true )
-[ "$local_rev" = "$remote_rev" ] && [ -z "$pending" ] && exit 0
+# Deploy SLM juga menarik kode ke folder ini, jadi pembandingnya commit CCTV yang terakhir terpasang, bukan HEAD.
+DEPLOYED="$REPO/.cctv-deployed-rev"
+deployed_rev=$(cat "$DEPLOYED" 2>/dev/null || echo "$local_rev")
+git cat-file -e "$deployed_rev^{commit}" 2>/dev/null || deployed_rev="$local_rev"
+[ "$deployed_rev" = "$remote_rev" ] && [ "$local_rev" = "$remote_rev" ] && [ -z "$pending" ] && exit 0
 
-if [ "$local_rev" != "$remote_rev" ]; then
-  changed=$(git diff --name-only "$local_rev" "$remote_rev" -- cctv | wc -l)
+if [ "$deployed_rev" != "$remote_rev" ] || [ "$local_rev" != "$remote_rev" ]; then
+  changed=$(git diff --name-only "$deployed_rev" "$remote_rev" -- cctv | wc -l)
   if ! git merge --ff-only --quiet origin/main; then
     log "BERHENTI: /opt/slm tidak bisa fast-forward (ada perubahan lokal). Cek: git -C $REPO status"
     exit 1
   fi
   log "Kode ditarik: ${local_rev:0:7} -> ${remote_rev:0:7} (${changed} file CCTV berubah)"
-  [ "$changed" -gt 0 ] && touch "$REPO/.cctv-deploy-pending"
+  if [ "$changed" -gt 0 ]; then touch "$REPO/.cctv-deploy-pending"; elif [ -z "$pending" ]; then echo "$remote_rev" > "$DEPLOYED"; fi
 fi
 [ -f "$REPO/.cctv-deploy-pending" ] || exit 0
 
@@ -40,6 +44,7 @@ for _ in $(seq 1 45); do
   code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:${port:-$PORT_DEFAULT}/login" || true)
   if [ "$code" = "200" ]; then
     rm -f "$REPO/.cctv-deploy-pending"
+    git -C "$REPO" rev-parse HEAD > "$DEPLOYED"
     log "Selesai: CCTV $(git -C "$REPO" rev-parse --short HEAD) jalan, web sehat."
     docker image prune -f >/dev/null 2>&1 || true
     exit 0

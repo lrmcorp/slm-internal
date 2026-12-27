@@ -17,7 +17,8 @@ import { cancelStockRelease, nextRevisionReference, releaseSaleStock } from "@/l
 import { jakartaDateKey, jakartaTimestampFromLocal, transactionDateKey, transactionNumberFor } from "@/lib/date/jakarta";
 import { createTempoReceivableInTransaction, syncTempoReceivableOnSalesEdit, syncTempoReceivableOnSalesEditInTransaction, type TempoCreationInput } from "@/lib/tempo/store";
 import { createDeliveryOrderForSale, snapshotDeliveryOrderShippedItems, syncDeliveryOrderForSale } from "@/lib/deliveryOrders/store";
-import { postSalesInvoiceJournal, postSalesCogsJournal, reverseSalesJournals } from "@/lib/sales/postingHooks";
+import { reverseTempoPaymentJournal } from "@/lib/tempo/postingHooks";
+import { postSalesInvoiceJournal, postSalesCogsJournal, repostSalesInvoiceJournal, reverseSalesJournals } from "@/lib/sales/postingHooks";
 
 const fileName = "sales-records.json";
 const isProductionMode = () => process.env.NEXT_PUBLIC_APP_MODE === "production";
@@ -823,7 +824,8 @@ async function markCancelReconciliationError(id: string, message: string) {
 }
 
 async function cancelPrismaSaleAtomically(id: string, before: Sale, cleanReason: string, actor: Awaited<ReturnType<typeof getCurrentUser>>, requiresErpCancellation: boolean, erpCancellation?: SalesCancellationResult) {
-  return prisma.$transaction(async (tx) => {
+  let paymentIds: string[] = [];
+  const cancelled = await prisma.$transaction(async (tx) => {
     const row = await tx.salesRecord.update({
       where: { id },
       data: {
@@ -839,6 +841,7 @@ async function cancelPrismaSaleAtomically(id: string, before: Sale, cleanReason:
     const tempo = await tx.tempoReceivable.findUnique({ where: { salesId: id }, include: { payments: true } });
     if (tempo && !["cancelled", "written_off"].includes(tempo.status)) {
       await tx.tempoReceivable.update({ where: { id: tempo.id }, data: { status: "cancelled", updatedAt: new Date() } });
+      paymentIds = tempo.payments.map((payment) => payment.id);
       for (const payment of tempo.payments) {
         await tx.tempoPaymentReversal.upsert({
           where: { id: `TPR-CANCEL-${payment.id}` },
@@ -868,6 +871,13 @@ async function cancelPrismaSaleAtomically(id: string, before: Sale, cleanReason:
     });
     return after;
   });
+  // Cicilan punya jurnal sendiri; tanpa dibalik, kas dan piutang tetap mencatat uang dari nota yang batal.
+  for (const paymentId of paymentIds) {
+    await reverseTempoPaymentJournal(paymentId, { id: actor.id, name: actor.name, role: actor.role }, cleanReason).catch((err) => {
+      console.error(`[REVERSAL] Gagal membalik jurnal cicilan ${paymentId}:`, err);
+    });
+  }
+  return cancelled;
 }
 
 function saleTotal(input: Pick<Sale, "items">) {
@@ -909,6 +919,20 @@ function calculateItemDeltas(beforeItems: Sale["items"], newItems: PenjualanInpu
   });
 
   return deltaItems;
+}
+
+/** Hanya perubahan yang memengaruhi angka, akun, atau tanggal jurnal yang membuat jurnal diposting ulang. */
+function invoiceJournalNeedsRepost(before: Sale, after: Pick<SalesRecordWithItems, "journalEntryId" | "total" | "saleDate" | "paymentMethod" | "rekeningId" | "tipeId" | "initialPaymentAmount" | "initialPaymentRekeningId" | "paymentSplits" | "notes">) {
+  if (!after.journalEntryId) return true;
+  return Number(after.total) !== Number(before.total)
+    || transactionDateKey(after.saleDate.toISOString()) !== before.saleDate.slice(0, 10)
+    || after.paymentMethod !== before.paymentMethod
+    || (after.rekeningId || "") !== (before.rekeningId || "")
+    || (after.tipeId || "") !== (before.tipeId || "")
+    || Number(after.initialPaymentAmount || 0) !== Number(before.initialPaymentAmount || 0)
+    || (after.initialPaymentRekeningId || "") !== (before.initialPaymentRekeningId || "")
+    || JSON.stringify(after.paymentSplits ?? null) !== JSON.stringify(before.paymentSplits ?? null)
+    || (after.notes || "") !== (before.notes || "");
 }
 
 async function updatePrismaSalesRecord(
@@ -974,7 +998,8 @@ async function updatePrismaSalesRecord(
     }
 
     return tx.salesRecord.update({
-      where: { id },
+      // Simpan otomatis yang terlambat tidak boleh mengubah nota yang baru saja difinalkan menjadi draft lagi.
+      where: stockOptions?.approvalStatus === "draft" ? { id, approvalStatus: "draft" } : { id },
       data: {
         saleDate: new Date(input.saleDate),
         transactionAt: input.transactionAt ? new Date(input.transactionAt) : before.transactionAt ? new Date(before.transactionAt) : null,
@@ -1047,6 +1072,11 @@ async function updatePrismaSalesRecord(
     await syncDeliveryOrderForSale(id, undefined, { previousShipped }).catch((err) => {
       console.error("[DO] Failed to sync delivery order on sales update:", err);
     });
+    if (invoiceJournalNeedsRepost(before, row)) {
+      await repostSalesInvoiceJournal(id, currentUser, "Penjualan diedit: jurnal mengikuti isi nota terbaru").catch((err) => {
+        console.error("[JOURNAL] Failed to re-post sales invoice journal on update:", err);
+      });
+    }
     // Stok lama dibatalkan dan dilepas ulang saat edit, jadi HPP dihitung ulang dari pergerakan yang baru.
     await postSalesCogsJournal(id).catch((err) => {
       console.error("[JOURNAL] Failed to re-post sales COGS journal on update:", err);
@@ -1064,6 +1094,20 @@ async function assertNoPostedReturns(saleId: string, action: string) {
   const posted = await prisma.salesReturn.count({ where: { salesRecordId: saleId, status: "POSTED" } });
   if (posted > 0) {
     throw Object.assign(new Error(`Nota ini sudah punya ${posted} retur yang diposting, jadi tidak bisa ${action} lagi. Untuk sisa barang, buat retur tambahan.`), { code: "SALES_HAS_RETURNS" });
+  }
+}
+
+/** Piutang yang sudah dicicil atau dihapusbukukan tidak boleh hilang atau terbuka lagi karena nota diedit. */
+async function assertTempoAllowsEdit(saleId: string, paymentMethod: string) {
+  if (typeof prisma?.tempoReceivable?.findUnique !== "function") return;
+  const tempo = await prisma.tempoReceivable.findUnique({ where: { salesId: saleId }, include: { payments: { include: { reversals: true } } } }).catch(() => null);
+  if (!tempo) return;
+  if (tempo.status === "written_off") {
+    throw Object.assign(new Error("Piutang nota ini sudah dihapusbukukan, jadi nota tidak bisa diedit."), { code: "VALIDATION_ERROR" });
+  }
+  const instalments = (tempo.payments ?? []).filter((p) => p.id !== `TPY-INITIAL-${saleId}` && !(p.reversals?.length));
+  if (paymentMethod !== "Tempo" && tempo.status !== "cancelled" && instalments.length > 0) {
+    throw Object.assign(new Error("Nota Tempo ini sudah punya pembayaran cicilan, jadi metode bayarnya tidak bisa diganti. Batalkan pembayarannya dulu."), { code: "VALIDATION_ERROR" });
   }
 }
 
@@ -1086,7 +1130,10 @@ async function updateSalesRecordInner(id: string, input: PenjualanInput): Promis
 
   const isDraft = input.isDraft === true;
   const isKeepingDraft = before.approvalStatus === "draft" && isDraft;
-  if (!isKeepingDraft) await assertNoPostedReturns(id, "diedit");
+  if (!isKeepingDraft) {
+    await assertNoPostedReturns(id, "diedit");
+    if (before.approvalStatus !== "draft") await assertTempoAllowsEdit(id, input.paymentMethod);
+  }
   const isFinalizingDraft = before.approvalStatus === "draft" && !isDraft;
 
   const nowIso = new Date().toISOString();
@@ -1323,10 +1370,11 @@ export async function cancelSalesRecord(id: string, reason: string): Promise<Sal
     erpCancellation = response.data;
   } else if (before.stockReleaseReference && (before.stockReleaseStatus === "released" || before.stockReleaseStatus === "already_released")) {
     // Alur 3: Batalkan rilis stok di AJ jika transaksi kasir dibatalkan/void
-    await cancelStockRelease({
+    const stockCancel = await cancelStockRelease({
       reference: before.stockReleaseReference,
       reason: cleanReason
     });
+    if (!stockCancel.success) throw new Error(stockCancel.message || "Stok gagal dikembalikan, jadi transaksi belum dibatalkan. Coba lagi.");
   }
   if (isProductionMode()) {
     return cancelPrismaSaleAtomically(id, before, cleanReason, actor, requiresErpCancellation, erpCancellation);

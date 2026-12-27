@@ -194,7 +194,7 @@ export async function loginWithAnikaErp(input: unknown) {
 
   const token = typeof result?.token === "string" && result.token ? result.token : process.env.ANIKA_ERP_API_TOKEN || "verified_user";
   const expiresInMinutes = Number(result?.expires_in_minutes) || 720;
-  await setLocalSessionCookie(user.externalId);
+  await setLocalSessionCookie(user.externalId, user.role, user.extraRoles ?? []);
   await setAnikaErpTokenCookie(token, expiresInMinutes);
   await prisma.auditLog.create({
     data: {

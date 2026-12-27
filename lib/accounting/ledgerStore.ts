@@ -210,7 +210,7 @@ export async function getTrialBalance(
     tipeId?: string;
   } = {}
 ): Promise<TrialBalanceResult> {
-  const allAccounts = await listAccounts({ isActive: true });
+  const allAccounts = await listAccounts();
 
   const today = new Date();
   const year = today.getFullYear();
@@ -282,6 +282,8 @@ export async function getTrialBalance(
     const isDebitNormal = acc.normalBalance === "DEBIT";
     const prior = priorMap.get(acc.id) || { debit: 0, credit: 0 };
     const period = periodMap.get(acc.id) || { debit: 0, credit: 0 };
+    // Akun nonaktif hanya tampil bila punya jurnal; tanpa itu total debit dan kredit tidak akan sama.
+    if (!acc.isActive && !priorMap.has(acc.id) && !periodMap.has(acc.id)) continue;
 
     const openingBalance = isDebitNormal
       ? prior.debit - prior.credit

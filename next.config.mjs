@@ -9,6 +9,8 @@ const securityHeaders = [
 const nextConfig = {
   poweredByHeader: false,
   typedRoutes: false,
+  // exceljs memakai unzipper, yang menyebut pustaka S3 opsional yang tidak dipasang. Dimuat langsung dari node_modules.
+  serverExternalPackages: ["exceljs"],
   experimental: {
     cpus: 1,
   },

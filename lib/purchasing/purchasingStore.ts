@@ -294,6 +294,14 @@ export async function updatePurchaseOrderStatus(
   const existing = await prisma.purchaseOrder.findUnique({ where: { id } });
   if (!existing) throw new Error("Purchase Order tidak ditemukan.");
 
+  // PARTIAL_RECEIVED dan COMPLETED hanya diatur oleh penerimaan barang.
+  const allowed: Partial<Record<PurchaseOrderStatus, PurchaseOrderStatus[]>> = {
+    DRAFT: ["SUBMITTED", "APPROVED", "CANCELLED"], SUBMITTED: ["APPROVED", "CANCELLED"], APPROVED: ["CANCELLED"]
+  };
+  if (existing.status !== status && !allowed[existing.status]?.includes(status)) {
+    throw new Error(`Status PO tidak bisa diubah dari ${existing.status} ke ${status}.`);
+  }
+
   const updateData: any = { status };
   if (status === "APPROVED" && !existing.approvedAt) {
     updateData.approvedByUserId = actor.id;
@@ -350,69 +358,85 @@ export async function createPurchaseReceipt(
   });
   if (!po) throw new Error("Purchase order tidak ditemukan.");
 
+  if (po.status === "CANCELLED" || po.status === "COMPLETED") {
+    throw new Error(`PO ${po.poNumber} sudah ${po.status === "CANCELLED" ? "dibatalkan" : "selesai diterima"}, tidak bisa menerima barang lagi.`);
+  }
+  const incoming = new Map<string, number>();
+  for (const item of input.items) incoming.set(item.purchaseOrderItemId, (incoming.get(item.purchaseOrderItemId) ?? 0) + item.quantityReceived);
+  for (const [itemId, quantity] of Array.from(incoming)) {
+    const poItem = po.items.find((item) => item.id === itemId);
+    if (!poItem) throw new Error(`Ada barang yang bukan bagian dari PO ${po.poNumber}.`);
+    const left = Number(poItem.quantity) - Number(poItem.receivedQuantity);
+    if (quantity > left + 1e-6) throw new Error(`Jumlah diterima ${poItem.itemName} (${quantity}) melebihi sisa PO (${left}).`);
+  }
+
   const grnNumber = input.grnNumber?.trim() || (await generateGrnNumber());
 
-  const receipt = await prisma.purchaseReceipt.create({
-    data: {
-      grnNumber,
-      purchaseOrderId: po.id,
-      receiptDate: new Date(input.receiptDate),
-      warehouseName: input.warehouseName || "Gudang Utama",
-      notes: input.notes || null,
-      receivedByUserId: actor.id,
-      receivedByNameSnapshot: actor.name,
-      items: {
-        create: input.items.map((it) => {
-          const poItem = po.items.find((poi) => poi.id === it.purchaseOrderItemId);
-          return {
-            purchaseOrderItemId: it.purchaseOrderItemId,
-            itemCode: it.itemCode || poItem?.itemCode || "UNKNOWN",
-            itemName: it.itemName || poItem?.itemName || "Barang Diterima",
-            unit: it.unit || poItem?.unit || "PCS",
-            quantityReceived: it.quantityReceived,
-            notes: it.notes || null
-          };
-        })
-      }
-    },
-    include: { items: true }
-  });
-
-  // Update receivedQuantity on PO items
-  for (const item of input.items) {
-    await prisma.purchaseOrderItem.update({
-      where: { id: item.purchaseOrderItemId },
-      data: {
-        receivedQuantity: { increment: item.quantityReceived }
-      }
-    });
-  }
-
-  // Check PO status
-  const updatedPo = await prisma.purchaseOrder.findUnique({
-    where: { id: po.id },
-    include: { items: true }
-  });
-
-  if (updatedPo) {
-    const allCompleted = updatedPo.items.every(
-      (it) => Number(it.receivedQuantity) >= Number(it.quantity)
-    );
-    const anyReceived = updatedPo.items.some((it) => Number(it.receivedQuantity) > 0);
-
-    const newStatus: PurchaseOrderStatus = allCompleted
-      ? "COMPLETED"
-      : anyReceived
-      ? "PARTIAL_RECEIVED"
-      : po.status;
-
-    if (newStatus !== po.status) {
-      await prisma.purchaseOrder.update({
-        where: { id: po.id },
-        data: { status: newStatus }
+  const receipt = await prisma.$transaction(async (tx) => {
+    // Naikkan jumlah diterima hanya bila sisanya masih cukup: dua petugas bersamaan tidak bisa menerima barang yang sama.
+    for (const [itemId, quantity] of Array.from(incoming)) {
+      const poItem = po.items.find((item) => item.id === itemId)!;
+      const claimed = await tx.purchaseOrderItem.updateMany({
+        where: { id: itemId, receivedQuantity: poItem.receivedQuantity },
+        data: { receivedQuantity: { increment: quantity } }
       });
+      if (claimed.count === 0) throw new Error(`Penerimaan ${poItem.itemName} baru saja dicatat orang lain. Muat ulang halaman lalu periksa sisanya.`);
     }
-  }
+
+    const created = await tx.purchaseReceipt.create({
+      data: {
+        grnNumber,
+        purchaseOrderId: po.id,
+        receiptDate: new Date(input.receiptDate),
+        warehouseName: input.warehouseName || "Gudang Utama",
+        notes: input.notes || null,
+        receivedByUserId: actor.id,
+        receivedByNameSnapshot: actor.name,
+        items: {
+          create: input.items.map((it) => {
+            const poItem = po.items.find((poi) => poi.id === it.purchaseOrderItemId);
+            return {
+              purchaseOrderItemId: it.purchaseOrderItemId,
+              itemCode: it.itemCode || poItem?.itemCode || "UNKNOWN",
+              itemName: it.itemName || poItem?.itemName || "Barang Diterima",
+              unit: it.unit || poItem?.unit || "PCS",
+              quantityReceived: it.quantityReceived,
+              notes: it.notes || null
+            };
+          })
+        }
+      },
+      include: { items: true }
+    });
+
+    // Check PO status
+    const updatedPo = await tx.purchaseOrder.findUnique({
+      where: { id: po.id },
+      include: { items: true }
+    });
+
+    if (updatedPo) {
+      const allCompleted = updatedPo.items.every(
+        (it) => Number(it.receivedQuantity) >= Number(it.quantity)
+      );
+      const anyReceived = updatedPo.items.some((it) => Number(it.receivedQuantity) > 0);
+
+      const newStatus: PurchaseOrderStatus = allCompleted
+        ? "COMPLETED"
+        : anyReceived
+        ? "PARTIAL_RECEIVED"
+        : po.status;
+
+      if (newStatus !== po.status) {
+        await tx.purchaseOrder.update({
+          where: { id: po.id },
+          data: { status: newStatus }
+        });
+      }
+    }
+
+    return created;
+  });
 
   await recordAudit({
     entityType: "purchase",

@@ -255,7 +255,7 @@ export default async function PanduanPage() {
   const access = await getCurrentRole();
   const role = primaryRole(access);
   if (!can(access, "guide.view")) redirect("/no-access");
-  const visibleSections = sections.filter((section) => sectionVisible(role, section));
+  const visibleSections = sections.filter((section) => sectionVisible(access, section));
   const visibleRoleGuides = roleGuides.filter((item) => item.permissions.some((permission) => can(access, permission)));
   const canViewWorkflows = can(access, "penjualan.create") || can(access, "erp_sync.retry") || can(access, "settings.erp_sync.manage");
 

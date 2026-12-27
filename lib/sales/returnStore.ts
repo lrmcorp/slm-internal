@@ -84,6 +84,15 @@ export async function createSalesReturn(input: SalesReturnInput, actor: ReturnAc
     used.set(origin.id, next);
   });
 
+  if (input.refundMethod === "REDUCE_RECEIVABLE") {
+    const estimate = input.items.reduce((sum, item, index) => {
+      const origin = origins[index];
+      const discount = Number((origin as { discount?: unknown }).discount ?? 0);
+      return sum + Number(item.quantity) * (Number(origin.unitPrice) - (Number(origin.quantity) > 0 ? discount / Number(origin.quantity) : 0));
+    }, 0);
+    await assertReceivableCanBeReduced(sale.id, Math.round(estimate));
+  }
+
   const returnNumber = input.returnNumber?.trim() || (await generateReturnNumber());
 
   // Hitung total nilai retur penjualan & total nilai modal riil barang kembali
@@ -103,7 +112,9 @@ export async function createSalesReturn(input: SalesReturnInput, actor: ReturnAc
     const unitPrice = Number(origin.unitPrice);
     const unitCost = saleCosts[index];
 
-    const totalAmount = Math.round(qty * unitPrice);
+    // Diskon baris ikut dikembalikan sebanding jumlah yang diretur, supaya refund = uang yang dibayar.
+    const lineDiscount = Number((origin as { discount?: unknown }).discount ?? 0);
+    const totalAmount = Math.max(0, Math.round(qty * unitPrice - (Number(origin.quantity) > 0 ? (lineDiscount * qty) / Number(origin.quantity) : 0)));
     const totalCost = Math.round(qty * unitCost);
 
     subtotalAmount += totalAmount;
@@ -159,6 +170,34 @@ export async function createSalesReturn(input: SalesReturnInput, actor: ReturnAc
   return returnRecord;
 }
 
+/** Nota bisa diedit setelah draft retur dibuat; jumlah retur dicek ulang terhadap isi nota sekarang. */
+async function assertReturnStillFitsSale(record: { id: string; salesRecordId: string; items: Array<{ productRef: string; quantity: unknown }> }) {
+  if (typeof prisma?.salesRecordItem?.findMany !== "function" || typeof prisma?.salesReturnItem?.findMany !== "function") return;
+  const [saleItems, posted] = await Promise.all([
+    prisma.salesRecordItem.findMany({ where: { salesRecordId: record.salesRecordId }, select: { productRef: true, quantity: true } }),
+    prisma.salesReturnItem.findMany({ where: { salesReturn: { salesRecordId: record.salesRecordId, status: "POSTED" } }, select: { productRef: true, quantity: true } })
+  ]);
+  const left = new Map<string, number>();
+  for (const item of saleItems) left.set(item.productRef, (left.get(item.productRef) ?? 0) + Number(item.quantity));
+  for (const item of [...posted, ...record.items]) {
+    const next = (left.get(item.productRef) ?? 0) - Number(item.quantity);
+    if (next < -1e-9) throw new Error(`Jumlah retur ${item.productRef} melebihi isi nota sekarang. Buat retur baru.`);
+    left.set(item.productRef, next);
+  }
+}
+
+/** Potong piutang hanya untuk nota Tempo yang sisanya masih cukup; selain itu uangnya harus dikembalikan. */
+async function assertReceivableCanBeReduced(salesRecordId: string, amount: number) {
+  if (typeof prisma?.tempoReceivable?.findUnique !== "function") return;
+  const tempo = await prisma.tempoReceivable.findUnique({ where: { salesId: salesRecordId }, select: { status: true, remainingAmount: true } });
+  if (!tempo || ["cancelled", "written_off"].includes(tempo.status)) {
+    throw new Error("Nota ini tidak punya piutang aktif. Pilih refund kas/bank.");
+  }
+  if (Number(tempo.remainingAmount) + 0.01 < amount) {
+    throw new Error(`Nilai retur lebih besar dari sisa piutang (Rp ${Number(tempo.remainingAmount).toLocaleString("id-ID")}). Pilih refund kas/bank.`);
+  }
+}
+
 export async function postSalesReturn(returnId: string, actor: ReturnActor) {
   if (typeof prisma?.salesReturn?.findUnique !== "function") return null;
 
@@ -174,6 +213,14 @@ export async function postSalesReturn(returnId: string, actor: ReturnActor) {
   if (!returnRecord) throw new Error("Data retur penjualan tidak ditemukan.");
   if (returnRecord.status !== "DRAFT") {
     throw new Error(`Retur penjualan sudah berstatus ${returnRecord.status}, tidak bisa di-post.`);
+  }
+
+  if (returnRecord.salesRecord?.approvalStatus && returnRecord.salesRecord.approvalStatus !== "approved") {
+    throw new Error("Nota asal sudah dibatalkan, jadi retur ini tidak bisa di-post.");
+  }
+  await assertReturnStillFitsSale(returnRecord);
+  if (returnRecord.refundMethod === "REDUCE_RECEIVABLE") {
+    await assertReceivableCanBeReduced(returnRecord.salesRecordId, Number(returnRecord.subtotalAmount));
   }
 
   await assertPeriodOpen(returnRecord.returnDate);

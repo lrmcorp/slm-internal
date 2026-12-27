@@ -196,6 +196,12 @@ export async function postJournalEntry(
     } catch (err: any) {
       if (err?.code === "P2002" && attempt < maxRetries) {
         await new Promise((res) => setTimeout(res, 25 * attempt + Math.floor(Math.random() * 30)));
+        // Permintaan lain bisa saja baru membukukan sumber yang sama.
+        const posted = await prisma.journalEntry.findUnique({
+          where: { sourceType_sourceId_postingType: { sourceType: input.sourceType, sourceId: input.sourceId, postingType: input.postingType } },
+          include: { lines: { orderBy: { sortOrder: "asc" } } }
+        });
+        if (posted) return posted;
         continue;
       }
       throw err;
@@ -318,6 +324,14 @@ export async function reverseJournalEntry(
   const currentDate = new Date();
   await assertPeriodOpen(currentDate);
 
+  // Satu sumber bisa dibalik lebih dari sekali (transaksi diedit berulang), jadi kuncinya harus tetap unik.
+  const baseReversalKey = `${original.sourceId || ""}-${original.postingType}-REV`;
+  const taken = await prisma.journalEntry.findUnique({
+    where: { sourceType_sourceId_postingType: { sourceType: original.sourceType, sourceId: baseReversalKey, postingType: "REVERSAL" } },
+    select: { reversalOfJournalId: true }
+  });
+  const reversalKey = taken && taken.reversalOfJournalId !== original.id ? `${baseReversalKey}-${original.id}` : baseReversalKey;
+
   return prisma.$transaction(async (tx) => {
     const reversalNumber = await generateNextJournalNumber(currentDate, "REV");
 
@@ -337,7 +351,7 @@ export async function reverseJournalEntry(
         journalNumber: reversalNumber,
         entryDate: currentDate,
         sourceType: original.sourceType,
-        sourceId: `${original.sourceId || ""}-${original.postingType}-REV`,
+        sourceId: reversalKey,
         postingType: "REVERSAL",
         tipeId: original.tipeId,
         tipeCodeSnapshot: original.tipeCodeSnapshot,

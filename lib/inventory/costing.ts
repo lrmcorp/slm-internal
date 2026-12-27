@@ -64,10 +64,15 @@ export async function valueMovement(
     const source = opening ? "OPENING"
       : hints.layerSource ?? (movement.type === "PURCHASE_RECEIPT" ? "RECEIPT" : movement.type === "SALE_RETURN" ? "RETURN" : movement.type === "SALE_REVERSAL" ? "REVERSAL" : "GAIN");
     const known = unitCost > 0;
+    // Barang yang masuk menutup stok minus lebih dulu; bagian itu sudah terjual, jadi tidak tersisa di lapisan.
+    // Saldo sudah termasuk pergerakan ini (postMovement memperbarui saldo sebelum menilai).
+    const balances = await tx.inventoryBalance.aggregate({ where: { productId: movement.productId }, _sum: { quantity: true } });
+    const before = num(balances._sum.quantity) - qty;
+    const remaining = Math.max(0, qty + Math.min(0, before));
     await tx.inventoryCostLayer.create({
       data: {
         productId: movement.productId, movementId: movement.id, source, receivedAt: movement.movementDate,
-        quantity: r4(qty), remaining: r4(qty), unitCost: r4(unitCost), costKnown: known, inLedger: !opening
+        quantity: r4(qty), remaining: r4(remaining), unitCost: r4(unitCost), costKnown: known, inLedger: !opening
       }
     });
     return {

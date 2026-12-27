@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
+import { assertPeriodOpen } from "@/lib/accounting/periodStore";
 import type { Prisma, SavingsTransactionType, SavingsTransactionSource } from "@prisma/client";
 import { getAccountByCode } from "@/lib/accounting/accountStore";
 import { postJournalEntry } from "@/lib/accounting/journalStore";
@@ -76,6 +77,11 @@ export async function getOrCreateSavingsAccount(employeeId: string, notes?: stri
       employee: true,
       transactions: true
     }
+  }).catch(async (error) => {
+    // Akun baru saja dibuat oleh permintaan lain yang bersamaan.
+    const created = error?.code === "P2002" ? await prisma.employeeSavings.findUnique({ where: { employeeId }, include: { employee: true, transactions: true } }) : null;
+    if (created) return created;
+    throw error;
   });
 }
 
@@ -164,6 +170,8 @@ export async function depositSavings(
   const employee = savingsAccount.employee;
   const dateObj = typeof input.transactionDate === "string" ? new Date(input.transactionDate) : input.transactionDate;
 
+  await assertPeriodOpen(dateObj);
+
   // Resolve COA accounts
   const savingsLiabilityAccount = await getAccountByCode("2-1003");
   if (!savingsLiabilityAccount) {
@@ -187,9 +195,18 @@ export async function depositSavings(
       rekeningSnapshotName = rek.name;
     }
   }
+  // Potongan gaji tidak menambah kas: yang berkurang adalah gaji yang masih harus dibayar.
+  if (input.source === "SALARY_DEDUCTION") {
+    const salaryPayable = await getAccountByCode("2-1002");
+    if (!salaryPayable) throw new Error("Akun perkiraan Utang Gaji (2-1002) belum terdaftar di COA.");
+    bankAccount = salaryPayable;
+    rekeningSnapshotName = salaryPayable.name;
+  }
 
   // Execute database transaction for savings balance & transaction log
   const result = await prisma.$transaction(async (tx) => {
+    // Kunci saldo: setoran/penarikan bersamaan harus antre.
+    await tx.$queryRaw`SELECT "id" FROM "EmployeeSavings" WHERE "id" = ${savingsAccount.id} FOR UPDATE`;
     const current = await tx.employeeSavings.findUniqueOrThrow({
       where: { id: savingsAccount.id }
     });
@@ -223,7 +240,7 @@ export async function depositSavings(
   }, { maxWait: 15000, timeout: 30000 });
 
   // Post double-entry journal entry
-  // Debit: Kas/Bank (1-1001), Kredit: Utang Simpanan Karyawan (2-1003)
+  // Debit: Kas/Bank (1-1001) atau Utang Gaji (2-1002), Kredit: Utang Simpanan Karyawan (2-1003)
   try {
     const journal = await postJournalEntry(
       {
@@ -310,6 +327,8 @@ export async function withdrawSavings(
   const employee = savingsAccount.employee;
   const dateObj = typeof input.transactionDate === "string" ? new Date(input.transactionDate) : input.transactionDate;
 
+  await assertPeriodOpen(dateObj);
+
   // Resolve COA accounts
   const savingsLiabilityAccount = await getAccountByCode("2-1003");
   if (!savingsLiabilityAccount) {
@@ -336,6 +355,8 @@ export async function withdrawSavings(
 
   // Execute database transaction for savings balance deduction & transaction log
   const result = await prisma.$transaction(async (tx) => {
+    // Kunci saldo: setoran/penarikan bersamaan harus antre.
+    await tx.$queryRaw`SELECT "id" FROM "EmployeeSavings" WHERE "id" = ${savingsAccount.id} FOR UPDATE`;
     const current = await tx.employeeSavings.findUniqueOrThrow({
       where: { id: savingsAccount.id }
     });

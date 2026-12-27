@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/audit/store", () => ({ recordAudit: vi.fn() }));
 
 vi.mock("@/lib/api/anikaClient", () => ({
   anikaRequest: mocks.anikaRequest

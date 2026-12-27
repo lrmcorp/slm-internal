@@ -59,6 +59,12 @@ describe("CCTV evidence proxy", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it.each(["/api/v1/slm/evidence/incident-snapshot/12", "/api/v1/slm/evidence/inc%69dent-snapshot/12", "/api/v1/slm/evidence/Incident-snapshot/12"])("refuses incident photo %s to roles without reports/audit", async (url) => {
+    const res = await evidence(new NextRequest(`http://localhost/api/cctv/evidence?url=${encodeURIComponent(url)}`));
+    expect(res.status).toBe(403);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("still serves label and evidence snapshots, privately cached", async () => {
     for (const url of ["/labels/16", "/api/v1/slm/evidence/label-snapshot/32"]) {
       const res = await evidence(new NextRequest(`http://localhost/api/cctv/evidence?url=${encodeURIComponent(url)}`));

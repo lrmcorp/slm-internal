@@ -465,6 +465,24 @@ export async function postSalesCogsJournal(
 }
 
 /**
+ * Jurnal penjualan mengikuti isi nota terbaru: jurnal lama dibalik, lalu diposting ulang.
+ * Nota yang belum punya jurnal (draft yang baru difinalkan) langsung diposting.
+ */
+export async function repostSalesInvoiceJournal(salesRecordId: string, actor: SalesPostingActor, reason: string) {
+  const sale = await prisma.salesRecord.findUnique({ where: { id: salesRecordId }, select: { journalEntryId: true, saleDate: true } });
+  if (!sale) return null;
+  // Periksa periode dulu supaya jurnal lama tidak terlanjur dibalik tanpa pengganti.
+  await assertPeriodOpen(sale.saleDate);
+  if (sale.journalEntryId) {
+    const journal = await prisma.journalEntry.findUnique({ where: { id: sale.journalEntryId }, select: { status: true } });
+    if (journal?.status === "POSTED") await reverseJournalEntry(sale.journalEntryId, actor, reason);
+    if (journal) await prisma.journalEntry.update({ where: { id: sale.journalEntryId }, data: { sourceId: `${salesRecordId}:sebelum-edit-${Date.now()}` } });
+    await prisma.salesRecord.update({ where: { id: salesRecordId }, data: { journalEntryId: null } });
+  }
+  return postSalesInvoiceJournal(salesRecordId);
+}
+
+/**
  * Membalik seluruh jurnal penjualan (Invoice & COGS) ketika transaksi dibatalkan (Cancelled).
  */
 export async function reverseSalesJournals(

@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db/prisma";
+import { assertPeriodOpen } from "@/lib/accounting/periodStore";
 import type { PurchasePaymentInput } from "@/lib/validation/purchasingSchema";
 import { recordAudit } from "@/lib/audit/store";
 import { postPurchasePaymentJournal, type PurchasingActor } from "@/lib/purchasing/postingHooks";
@@ -105,6 +106,8 @@ export async function createPurchasePayment(
     );
   }
 
+  await assertPeriodOpen(input.paymentDate);
+
   const invoiceRate = Number(invoice.exchangeRate);
   const settledPayableIdr = Math.round(input.amountPaidOriginal * invoiceRate);
   const totalPaidIdr = Math.round(input.amountPaidOriginal * input.paymentRate);
@@ -112,6 +115,28 @@ export async function createPurchasePayment(
   const forexAccountCode = forexDiffIdr >= 0 ? "4-1002" : "6-1006";
 
   const paymentNumber = input.paymentNumber?.trim() || (await generatePaymentNumber());
+
+  const newTotalPaidOriginal = Number(invoice.totalPaidOriginal) + input.amountPaidOriginal;
+  const isFullyPaid = newTotalPaidOriginal >= Number(invoice.totalAmountOriginal) - 0.001;
+  // Klaim berdasarkan jumlah terbayar yang tadi dibaca: klik ganda atau dua petugas tidak bisa mencatat pembayaran yang sama.
+  const claimed = await prisma.purchaseInvoice.updateMany({
+    where: { id: invoice.id, status: invoice.status, totalPaidOriginal: invoice.totalPaidOriginal },
+    data: {
+      totalPaidOriginal: newTotalPaidOriginal,
+      totalPaidIdr: Number(invoice.totalPaidIdr) + totalPaidIdr,
+      status: isFullyPaid ? "PAID" : "PARTIAL_PAID"
+    }
+  });
+  if (claimed.count === 0) throw new Error("Tagihan ini baru saja dibayar atau diubah. Muat ulang halaman lalu periksa sisa tagihannya.");
+  const releaseClaim = async () => {
+    await prisma.$transaction(async (tx) => {
+      const restored = await tx.purchaseInvoice.update({
+        where: { id: invoice.id },
+        data: { totalPaidOriginal: { decrement: input.amountPaidOriginal }, totalPaidIdr: { decrement: totalPaidIdr } }
+      });
+      await tx.purchaseInvoice.update({ where: { id: invoice.id }, data: { status: Number(restored.totalPaidOriginal) > 0.001 ? "PARTIAL_PAID" : "POSTED" } });
+    });
+  };
 
   const payment = await prisma.purchasePayment.create({
     data: {
@@ -137,26 +162,19 @@ export async function createPurchasePayment(
       purchaseInvoice: true,
       rekeningAccount: true
     }
+  }).catch(async (error) => {
+    await releaseClaim();
+    throw error;
   });
 
-  // Automatically post payment journal with realized forex difference
-  await postPurchasePaymentJournal(payment.id, actor);
-
-  // Update invoice totalPaid and status
-  const newTotalPaidOriginal =
-    Number(invoice.totalPaidOriginal) + input.amountPaidOriginal;
-  const newTotalPaidIdr = Number(invoice.totalPaidIdr) + totalPaidIdr;
-  const isFullyPaid =
-    newTotalPaidOriginal >= Number(invoice.totalAmountOriginal) - 0.001;
-
-  await prisma.purchaseInvoice.update({
-    where: { id: invoice.id },
-    data: {
-      totalPaidOriginal: newTotalPaidOriginal,
-      totalPaidIdr: newTotalPaidIdr,
-      status: isFullyPaid ? "PAID" : "PARTIAL_PAID"
-    }
-  });
+  // Tanpa jurnal, pembayaran tidak boleh tersimpan: kas dan utang akan berbeda dengan daftar pembayaran.
+  try {
+    await postPurchasePaymentJournal(payment.id, actor);
+  } catch (error) {
+    await prisma.purchasePayment.delete({ where: { id: payment.id } });
+    await releaseClaim();
+    throw error;
+  }
 
   await recordAudit({
     entityType: "purchase",

@@ -71,7 +71,7 @@ export default async function PengeluaranHistoryPage({ searchParams }: { searchP
   const params = await searchParams || {};
   const page = Math.max(1, Number(valueOf(params, "page") || "1"));
   const [{ data: paged, meta }, { tipeOptions, rekeningOptions }] = await Promise.all([
-    listExpenseRecordsPage({ page, pageSize: PAGE_SIZE, filters: filtersFromParams(params) }),
+    listExpenseRecordsPage({ page, pageSize: PAGE_SIZE, filters: { ...filtersFromParams(params), excludeSalary: !can(access, "sdm.salary.view") } }),
     listExpenseFilterOptions()
   ]);
   const totalPages = meta.totalPages;

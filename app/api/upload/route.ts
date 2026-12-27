@@ -7,7 +7,7 @@ import { canUploadAttachment } from "@/lib/auth/apiPermissions";
 export async function POST(request: Request) {
   const access = await getCurrentRole();
   const role = primaryRole(access);
-  if (!canUploadAttachment(role)) return NextResponse.json({ success: false, message: "Tidak punya akses unggah lampiran." }, { status: 403 });
+  if (!canUploadAttachment(access)) return NextResponse.json({ success: false, message: "Tidak punya akses unggah lampiran." }, { status: 403 });
   const formData = await request.formData();
   const file = formData.get("file");
   if (!(file instanceof File)) return NextResponse.json({ success: false, message: "File tidak ditemukan.", code: "MISSING_FILE" }, { status: 400 });

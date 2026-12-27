@@ -1,6 +1,8 @@
 <?php
 
 return [
+    // Kanal DVR yang dipantau, mis. "1-16". Kosong: hanya kamera yang sudah terdaftar.
+    'channels' => (string) env('CCTV_CHANNELS', ''),
     'ingest_token' => env('CCTV_INGEST_TOKEN'),
     'slm_base_url' => env('SLM_BASE_URL'),
     'slm_lookup_path' => env('SLM_LOOKUP_PATH', '/api/cctv/labels/lookup'),
@@ -17,6 +19,7 @@ return [
     'wa_phone_number_id' => env('WA_PHONE_NUMBER_ID'),
     'wa_access_token' => env('WA_ACCESS_TOKEN'),
     'wa_template_name' => env('WA_TEMPLATE_NAME'),
+    'wa_image_template_name' => env('WA_IMAGE_TEMPLATE_NAME'),
     'ai_provider' => env('CCTV_AI_PROVIDER', 'gemini'),
     'ai_api_key' => env('CCTV_AI_API_KEY', env('GEMINI_API_KEY')),
     'ai_model' => env('CCTV_AI_MODEL', 'gemini-3.5-flash-lite'),
@@ -29,6 +32,10 @@ return [
     'retention_evidence_days' => (int) env('CCTV_EVIDENCE_RETENTION_DAYS', 60),
     'retention_incident_days' => (int) env('CCTV_INCIDENT_RETENTION_DAYS', 90),
     'retention_presence_days' => (int) env('CCTV_PRESENCE_RETENTION_DAYS', 14),
+    // Wajah calon staf yang tidak diberi nama dihapus setelah sekian hari; catatan laporan orang setelah 400 hari.
+    'retention_candidate_days' => (int) env('CCTV_CANDIDATE_RETENTION_DAYS', 7),
+    'retention_moment_days' => (int) env('CCTV_SHOP_PHOTO_RETENTION_DAYS', 30),
+    'retention_people_days' => (int) env('CCTV_PEOPLE_RETENTION_DAYS', 400),
     'min_free_disk_percent' => (float) env('CCTV_MIN_FREE_DISK_PERCENT', env('APP_ENV') === 'testing' ? 0.0 : 15.0),
     // Suara peringatan: Google Cloud Text-to-Speech (Bahasa Indonesia).
     'tts_api_key' => env('GOOGLE_TTS_API_KEY'),

@@ -113,7 +113,8 @@ export async function getFinancialAiForecast(options: { forceRefresh?: boolean }
   const sales = await prisma.salesRecord.findMany({
     where: {
       saleDate: { gte: past30DaysDate },
-      approvalStatus: { notIn: ["rejected", "cancelled"] }
+      approvalStatus: "approved",
+      isTestTransaction: false
     },
     include: { items: true }
   });

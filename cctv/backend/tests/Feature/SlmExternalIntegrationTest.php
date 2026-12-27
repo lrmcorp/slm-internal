@@ -221,7 +221,7 @@ class SlmExternalIntegrationTest extends TestCase
         Queue::assertPushed(SendSlmWebhookNotification::class, function ($job) {
             return $job->eventData['event_type'] === 'anomaly'
                 && $job->eventData['severity'] === 'critical'
-                && str_contains($job->eventData['title'], 'Anomali Meja Packing');
+                && str_contains($job->eventData['title'], 'Perlu Dicek');
         });
     }
 

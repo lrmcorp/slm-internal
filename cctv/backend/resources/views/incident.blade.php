@@ -14,7 +14,7 @@
     <div>
         <p class="eyebrow">PEMERIKSAAN BUKTI & ANOMALI</p>
         <h1>
-            {{ $incident->type === 'anomaly' ? 'Dugaan Anomali Operasional' : ($incident->type === 'person_absent' ? 'Peringatan: Track Tidak Terlihat' : ($incident->type === 'label_needs_review' ? 'Verifikasi Resi/Label Meja Packing' : 'Peringatan: Pemantauan Terhenti')) }}
+            {{ $incident->type === 'anomaly' ? 'Perlu Dicek: Area Packing' : ($incident->type === 'person_absent' ? 'Peringatan: Track Tidak Terlihat' : ($incident->type === 'label_needs_review' ? 'Verifikasi Resi/Label Meja Packing' : 'Peringatan: Pemantauan Terhenti')) }}
         </h1>
         <p>Kamera {{ $incident->camera?->name ?? 'Kamera' }} · Waktu kejadian tercatat dalam WIB</p>
     </div>

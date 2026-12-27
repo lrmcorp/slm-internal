@@ -31,7 +31,7 @@ export default async function ExpenseInvoicePage({
   const { created } = await searchParams;
   const expense = await getExpenseRecord(id);
 
-  if (!expense) {
+  if (!expense || (expense.categoryCode === "salary" && !can(access, "sdm.salary.view"))) {
     notFound();
   }
 

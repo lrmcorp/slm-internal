@@ -445,7 +445,7 @@ export async function syncTempoReceivableOnSalesEditInTransaction(
 ): Promise<{ receivable?: TempoReceivable; payment?: TempoPayment }> {
   const existing = await tx.tempoReceivable.findUnique({
     where: { salesId: input.salesId },
-    include: { payments: true }
+    include: { payments: { include: { reversals: true } } }
   });
 
   if (input.paymentMethod !== "Tempo") {
@@ -500,7 +500,7 @@ export async function syncTempoReceivableOnSalesEditInTransaction(
   }
 
   const initialPaymentId = `TPY-INITIAL-${input.salesId}`;
-  const otherPayments = (existing.payments || []).filter((p) => p.id !== initialPaymentId);
+  const otherPayments = (existing.payments || []).filter((p) => p.id !== initialPaymentId && !p.reversals?.length);
   const otherPaid = otherPayments.reduce((sum, p) => sum + Number(p.amountPaid), 0);
   const totalPaid = initialAmount + otherPaid;
   const remainingAmount = Math.max(0, input.total - totalPaid);
@@ -1019,7 +1019,8 @@ export async function reverseTempoPayment(
 export async function applySalesReturnToTempo(
   salesRecordId: string,
   returnAmount: number,
-  actor: { id: string; name: string; role: Role }
+  actor: { id: string; name: string; role: Role },
+  attempt = 1
 ): Promise<TempoReceivable | null> {
   if (isProductionMode() || (typeof prisma?.tempoReceivable?.findFirst === "function")) {
     const row = await prisma.tempoReceivable.findFirst({
@@ -1033,14 +1034,16 @@ export async function applySalesReturnToTempo(
     const newRemaining = Math.max(0, before.remainingAmount - returnAmount);
     const newStatus: TempoStatus = newRemaining <= 0 ? "paid" : (before.paidAmount > 0 ? "partial_paid" : "open");
 
-    const updated = await prisma.tempoReceivable.update({
-      where: { id: row.id },
-      data: {
-        remainingAmount: newRemaining,
-        status: newStatus,
-        updatedAt: new Date()
-      }
+    // Berdasarkan sisa yang tadi dibaca: bila ada pembayaran di saat yang sama, baca ulang dulu.
+    const claimed = await prisma.tempoReceivable.updateMany({
+      where: { id: row.id, remainingAmount: row.remainingAmount, paidAmount: row.paidAmount },
+      data: { remainingAmount: newRemaining, status: newStatus, updatedAt: new Date() }
     });
+    if (claimed.count === 0) {
+      if (attempt >= 5) throw new Error("Piutang sedang diubah proses lain. Coba lagi.");
+      return applySalesReturnToTempo(salesRecordId, returnAmount, actor, attempt + 1);
+    }
+    const updated = await prisma.tempoReceivable.findUniqueOrThrow({ where: { id: row.id } });
 
     const after = toTempoReceivable(updated);
 
