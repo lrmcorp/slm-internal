@@ -9,6 +9,7 @@ Laporan > Staf CCTV (`/reports/cctv/staf`), khusus Owner.
 | Customer dilayani | Admin bernama berdekatan dengan orang yang bukan staf minimal 15 detik, di mana pun di gambar | Admin sudah diberi nama dan bagian Admin |
 | Waktu menganggur | Tim packing terlihat tetapi hampir tidak bergerak minimal 3 menit | Bagian Packing, atau zona "Area packing yang terlihat" |
 | Melihat toko | Orang yang bukan staf berhenti di zona "Depan toko" lebih dari 5 detik | Zona "Depan toko" |
+| Staf terlihat di kamera | Kapan dan di kamera mana staf bernama terlihat. Catatan ditutup setelah 5 menit tidak terlihat | Tidak ada |
 | Foto toko dan nota | Satu foto per kamera pada jam pertama dan 10 menit terakhir jam kerja, plus saat minimal 4 orang selain staf terlihat (paling sering sekali per 30 menit). Foto ramai dibandingkan dengan nota SLM dari 10 menit sebelum sampai 20 menit sesudahnya | Tidak ada |
 
 Batasnya:
@@ -24,6 +25,7 @@ Batasnya:
 - Setelah 2 jam, contoh wajah dan satu potongan foto disimpan sebagai calon staf. Tanpa nama, keduanya dihapus setelah 7 hari.
 - "Hapus" di MKR menghapus wajah, foto, dan catatan orang itu.
 - Di foto toko, kepala tiap orang yang terdeteksi disamarkan sebelum foto dikirim dari container. Orang yang tidak terdeteksi, misalnya yang sangat jauh, tidak ikut disamarkan. Foto dihapus setelah 30 hari (`CCTV_SHOP_PHOTO_RETENTION_DAYS`).
+- Warna pakaian hanya dipakai di RAM untuk membedakan orang yang berpapasan. Nama staf tetap hanya berasal dari wajah.
 - Model YuNet (MIT) dan SFace (Apache-2.0) diunduh sekali dari OpenCV Zoo dan diperiksa sidik jarinya.
 
 ## Mematikan

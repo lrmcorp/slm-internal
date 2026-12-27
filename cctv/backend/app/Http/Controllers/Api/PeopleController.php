@@ -21,9 +21,12 @@ class PeopleController extends Controller
     public function sync(Request $request)
     {
         $data = $request->validate(['active' => 'required|boolean', 'faces_ready' => 'required|boolean',
-            'cameras' => 'present|array|max:32', 'cameras.*' => 'integer']);
+            'cameras' => 'present|array|max:32', 'cameras.*' => 'integer',
+            'staff_seen' => 'sometimes|array|max:200', 'staff_seen.*.staff_id' => 'required|integer',
+            'staff_seen.*.camera_id' => 'required|integer', 'staff_seen.*.at' => 'required|date']);
         Cache::put(PeopleReport::WORKER_CACHE_KEY, ['at' => now()->toIso8601String(),
-            'faces_ready' => $data['faces_ready'], 'cameras' => array_map('intval', $data['cameras'])], now()->addDay());
+            'faces_ready' => $data['faces_ready'], 'cameras' => array_map('intval', $data['cameras']),
+            'staff_seen' => $data['staff_seen'] ?? []], now()->addDay());
 
         return response()->json([
             'staff' => StaffProfile::all()->map(fn ($p) => ['id' => $p->id, 'role' => $p->role, 'embeddings' => $p->embeddings]),

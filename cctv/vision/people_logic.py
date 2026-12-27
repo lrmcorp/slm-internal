@@ -28,6 +28,7 @@ class PersonTrack:
     face_checked: bool = False
     last_face_try: float = float("-inf")
     votes: dict = field(default_factory=dict)
+    look: np.ndarray | None = None
 
     @property
     def height(self) -> float:
@@ -47,14 +48,36 @@ def body_distance(a_foot, a_height: float, b_foot, b_height: float) -> float:
     return hypot((a_foot[0] - b_foot[0]) * ASPECT, a_foot[1] - b_foot[1]) / ((a_height + b_height) / 2)
 
 
+def _overlap(a, b) -> float:
+    """Bagian lebar kotak a yang tertutup kotak b, bila tingginya juga bersinggungan."""
+    if min(a[3], b[3]) <= max(a[1], b[1]):
+        return 0.0
+    return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) / max(0.01, a[2] - a[0])
+
+
+def look_difference(a, b) -> float:
+    """Beda warna pakaian (Hellinger): 0 sama, 1 sama sekali berbeda. 0 bila salah satunya tidak diketahui."""
+    if a is None or b is None:
+        return 0.0
+    return float(np.sqrt(max(0.0, 1 - np.sqrt(a * b).sum())))
+
+
 class PersonTracker:
+    """Warna pakaian hanya membantu memilih jejak yang tepat. Nama tidak pernah diberikan dari warna: seragam bisa sama."""
+
+    # Cahaya yang berubah membuat beda sampai sekitar 0.5 pada pakaian yang sama.
+    OTHER_PERSON = 0.8
+
     def __init__(self, forget_seconds: float = 8.0):
         self.forget_seconds = forget_seconds
         self.tracks: list[PersonTrack] = []
 
     def update(self, people: list[dict], now: float) -> list[PersonTrack]:
         """Pasangkan deteksi ke jejak terdekat; mengembalikan jejak yang terlihat sekarang."""
-        boxes = [list(p["box"]) for p in people if p["box"][3] - p["box"][1] >= 0.08]
+        people = [p for p in people if p["box"][3] - p["box"][1] >= 0.08]
+        boxes, looks = [list(p["box"]) for p in people], [p.get("look") for p in people]
+        # Saat berhimpitan, warna orang di depan ikut terbaca di kotak orang di belakang.
+        crowded = [any(i != j and _overlap(a, b) > 0.15 for j, b in enumerate(boxes)) for i, a in enumerate(boxes)]
         pairs = []
         for i, box in enumerate(boxes):
             height, foot = box[3] - box[1], ((box[0] + box[2]) / 2, box[3])
@@ -62,7 +85,10 @@ class PersonTracker:
                 ratio = height / track.height
                 distance = body_distance(foot, height, track.foot, track.height)
                 if 0.5 <= ratio <= 2 and distance <= min(1.5, 0.6 + 0.4 * (now - track.last_seen)):
-                    pairs.append((distance, i, track))
+                    difference = look_difference(looks[i], track.look)
+                    if difference > self.OTHER_PERSON and not crowded[i]:
+                        continue
+                    pairs.append((distance + difference, i, track))
         pairs.sort(key=lambda pair: pair[0])
         used, visible = set(), []
         for _, i, track in pairs:
@@ -70,10 +96,12 @@ class PersonTracker:
                 continue
             used.add(i)
             track.box, track.last_seen = boxes[i], now
+            if looks[i] is not None and not crowded[i]:
+                track.look = looks[i] if track.look is None else 0.7 * track.look + 0.3 * looks[i]
             visible.append(track)
         for i, box in enumerate(boxes):
             if i not in used:
-                track = PersonTrack(uuid.uuid4().hex, box, now, now)
+                track = PersonTrack(uuid.uuid4().hex, box, now, now, look=None if crowded[i] else looks[i])
                 self.tracks.append(track)
                 visible.append(track)
         self.tracks = [t for t in self.tracks if now - t.last_seen <= self.forget_seconds]
@@ -274,6 +302,50 @@ class IdleMeter:
             if now - state.last > 60:
                 del self.states[key]
         return result
+
+
+@dataclass
+class Stay:
+    start: float
+    last: float
+
+
+class Whereabouts:
+    """Kapan dan di kamera mana staf bernama terlihat. Catatan ditutup setelah 5 menit tidak terlihat atau tiap 15 menit."""
+
+    def __init__(self, gap_seconds: float = 300, max_seconds: float = 900):
+        self.gap_seconds, self.max_seconds = gap_seconds, max_seconds
+        self.stays: dict[tuple, Stay] = {}
+
+    def see(self, staff_id: int, camera_id: int, now: float) -> list[dict]:
+        key, stay = (staff_id, camera_id), self.stays.get((staff_id, camera_id))
+        if stay is None:
+            self.stays[key] = Stay(now, now)
+            return []
+        if now - stay.last <= self.gap_seconds and now - stay.start < self.max_seconds:
+            stay.last = now
+            return []
+        # Bersambung: catatan berikutnya mulai di akhir catatan ini. Terputus: mulai dari sekarang.
+        joined = now - stay.last <= self.gap_seconds
+        self.stays[key] = Stay(stay.last if joined else now, now)
+        return [self._event(key, stay)]
+
+    def close(self, now: float, everything: bool = False) -> list[tuple[int, dict]]:
+        done = [k for k, s in self.stays.items() if everything or now - s.last > self.gap_seconds]
+        return [(key[1], self._event(key, self.stays.pop(key))) for key in done]
+
+    def latest(self) -> list[tuple[int, int, float]]:
+        """(staf, kamera, terakhir terlihat), satu baris per staf."""
+        newest: dict[int, tuple] = {}
+        for (staff_id, camera_id), stay in self.stays.items():
+            if staff_id not in newest or stay.last > newest[staff_id][2]:
+                newest[staff_id] = (staff_id, camera_id, stay.last)
+        return list(newest.values())
+
+    @staticmethod
+    def _event(key, stay: Stay) -> dict:
+        return {"type": "presence", "staff_id": key[0], "seconds": round(stay.last - stay.start), "verified": True,
+                "start": stay.start, "end": stay.last}
 
 
 class StorefrontCounter:

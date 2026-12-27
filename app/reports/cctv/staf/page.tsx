@@ -14,7 +14,7 @@ import { durationText, reportRange, setupNotes, shiftDate } from "@/lib/cctv/peo
 import { MOMENT_TITLES, salesAround, salesPerDay } from "@/lib/cctv/shopMoments";
 import { salesForShopMoments } from "@/lib/cctv/shopSales";
 import { formatCurrency } from "@/lib/currency";
-import { formatJakartaDate, formatJakartaDateTime, jakartaDateKey } from "@/lib/date/jakarta";
+import { formatJakartaDate, formatJakartaDateTime, formatJakartaDateTimeCompact, formatJakartaTime, jakartaDateKey } from "@/lib/date/jakarta";
 import { cctvEnabledForRequest } from "@/lib/features";
 
 export const dynamic = "force-dynamic";
@@ -61,6 +61,7 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
   const candidates = staff?.filter((p) => p.status === "candidate") ?? [];
   const named = staff?.filter((p) => p.status === "active") ?? [];
   const notes = report ? setupNotes(report) : [];
+  const presence = report?.presence ?? [];
   const unnamed = report?.packing_unnamed;
   const packing = report ? [...report.packing, ...(unnamed?.seen_seconds ? [{ id: 0, name: "Belum bernama", ...unnamed }] : [])] : [];
 
@@ -120,6 +121,17 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
                 ) : <Empty>Belum ada tim packing yang terlihat pada tanggal ini.</Empty>}
               </Section>
             </div>
+
+            <Section title="Staf terlihat di kamera" description="Dari wajah yang sudah diberi nama. Staf yang membelakangi kamera atau di luar jangkauannya tidak tercatat, jadi ini bukan absensi.">
+              {presence.length ? (
+                <Table head={["Nama", from === to ? "Pertama" : "Hari", "Terakhir", "Lama per kamera"]} rows={presence.map((p) => [
+                  p.name,
+                  from === to ? formatJakartaTime(p.first_seen_at) : p.days,
+                  <>{from === to ? formatJakartaTime(p.last_seen_at) : formatJakartaDateTimeCompact(p.last_seen_at)}{p.last_camera && <span className="block text-slate-600">{p.last_camera}</span>}</>,
+                  p.cameras.length ? <ul>{p.cameras.map((c) => <li key={c.name}>{c.name}: {durationText(c.seconds)}</li>)}</ul> : "Baru terlihat",
+                ])} />
+              ) : <Empty>Belum ada staf bernama yang terlihat pada tanggal ini.</Empty>}
+            </Section>
 
             <Section title="Foto toko dan nota" description="Foto diambil saat buka, menjelang tutup, dan saat ramai. Kepala orang disamarkan. Foto ramai dibandingkan dengan nota dari 10 menit sebelum sampai 20 menit sesudahnya.">
               {moments === null ? <Empty>Foto toko gagal dimuat dari server CCTV.</Empty> : moments.length ? (

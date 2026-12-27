@@ -5,7 +5,7 @@ from unittest import mock
 
 import numpy as np
 
-from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, RecentKeys, StorefrontCounter, vote_identity
+from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, RecentKeys, StorefrontCounter, Whereabouts, look_difference, vote_identity
 os.environ.setdefault("CCTV_INGEST_TOKEN", "x" * 32)
 import people_worker as pw
 
@@ -45,6 +45,53 @@ class TrackerTest(unittest.TestCase):
         self.assertEqual(3, t.staff_id)
         vote_identity(t, 4)
         self.assertEqual(3, t.staff_id)
+
+
+class ClothingTest(unittest.TestCase):
+    def look(self, colour, light=1.0):
+        frame = np.clip(np.full((288, 352, 3), colour, float) * light, 0, 255).astype(np.uint8)
+        return pw.clothing_look(frame, [.4, .2, .6, .9])
+
+    def test_same_clothes_in_other_light_stay_similar_and_other_clothes_differ(self):
+        red, blue, black, white = (60, 60, 200), (200, 90, 40), (40, 40, 40), (210, 210, 210)
+        for colour in (red, blue, black, white):
+            for light in (.7, 1.2):
+                self.assertLess(look_difference(self.look(colour), self.look(colour, light)), PersonTracker.OTHER_PERSON)
+        self.assertGreater(look_difference(self.look(red), self.look(blue)), PersonTracker.OTHER_PERSON)
+        self.assertGreater(look_difference(self.look(black), self.look(white)), PersonTracker.OTHER_PERSON)
+        self.assertEqual(0, look_difference(None, self.look(red)))
+
+    def test_customer_does_not_take_over_the_name_of_a_hidden_admin(self):
+        red, blue = self.look((60, 60, 200)), self.look((200, 90, 40))
+        for customer_look, taken in ((blue, False), (red, True)):
+            tracker = PersonTracker()
+            admin = tracker.update([{**person(.45), "look": red}], 0)[0]
+            admin.staff_id = 1
+            other = tracker.update([{**person(.55), "look": customer_look}], 2)[0]
+            self.assertEqual(taken, other is admin)
+            self.assertIs(admin, tracker.update([{**person(.45), "look": red}], 4)[0])
+
+
+class WhereaboutsTest(unittest.TestCase):
+    def test_stays_join_split_and_follow_the_newest_camera(self):
+        where, events = Whereabouts(), []
+        for now in range(0, 1000, 10):
+            events += where.see(1, 14, now)
+        self.assertEqual([(0, 890)], [(e["start"], e["end"]) for e in events])
+        where.see(1, 12, 1005)
+        self.assertEqual([(1, 12, 1005)], where.latest())
+        self.assertEqual([], where.close(1100))
+        closed = where.close(1295)
+        self.assertEqual([(14, 890, 990)], [(camera, e["start"], e["end"]) for camera, e in closed])
+        self.assertEqual([12], [camera for camera, _ in where.close(1300, everything=True)])
+
+    def test_gap_is_not_counted_as_present(self):
+        where = Whereabouts()
+        where.see(1, 14, 0)
+        where.see(1, 14, 100)
+        event = where.see(1, 14, 700)[0]
+        self.assertEqual((0, 100, 100), (event["start"], event["end"], event["seconds"]))
+        self.assertEqual(700, where.stays[(1, 14)].start)
 
 
 class ServedTest(unittest.TestCase):

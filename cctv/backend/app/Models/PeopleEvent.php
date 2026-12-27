@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class PeopleEvent extends Model
 {
-    public const TYPES = ['served', 'activity', 'storefront'];
+    public const TYPES = ['served', 'activity', 'storefront', 'presence'];
 
     public $timestamps = false;
 

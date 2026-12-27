@@ -137,4 +137,25 @@ class PeopleReportTest extends TestCase
         $this->artisan('cctv:check-health')->assertSuccessful();
         $this->assertSame(['camera_offline'], Incident::pluck('type')->all());
     }
+
+    public function test_presence_lists_cameras_and_uses_the_live_position(): void
+    {
+        Carbon::setTestNow('2026-12-26T05:00:00Z');
+        $id = $this->candidate();
+        $this->putJson("/api/v1/slm/people/staff/{$id}", ['name' => 'Aida', 'role' => 'admin'], $this->slm)->assertOk();
+        [$desk, $packing] = [Camera::create(['name' => 'Camera 12', 'location' => 'Toko Depan', 'stream_env_key' => 'A']), Camera::create(['name' => 'Camera 14', 'stream_env_key' => 'B'])];
+        $stay = fn (Camera $camera, string $start, string $end, int $seconds) => ['camera_id' => $camera->id, 'ended_at' => $end] + $this->event('presence', $id, $start, $seconds);
+        $this->send([$stay($desk, '2026-12-26T01:00:00Z', '2026-12-26T01:15:00Z', 900), $stay($desk, '2026-12-26T02:00:00Z', '2026-12-26T02:10:00Z', 600),
+            $stay($packing, '2026-12-26T03:00:00Z', '2026-12-26T03:05:00Z', 300)])->assertOk()->assertJson(['saved' => 3]);
+        $report = fn (string $day) => $this->getJson("/api/v1/slm/people/report?from={$day}&to={$day}", $this->slm)->assertOk();
+
+        $report('2026-12-26')->assertJsonPath('presence', [['id' => $id, 'name' => 'Aida', 'first_seen_at' => '2026-12-26T01:00:00+00:00', 'last_seen_at' => '2026-12-26T03:05:00+00:00',
+            'last_camera' => 'Camera 14', 'days' => 1, 'cameras' => [['name' => 'Toko Depan', 'seconds' => 1500], ['name' => 'Camera 14', 'seconds' => 300]]]])
+            ->assertJsonPath('days.0.served', 0);
+
+        $this->postJson('/api/ingest/people/sync', ['active' => true, 'faces_ready' => true, 'cameras' => [$desk->id],
+            'staff_seen' => [['staff_id' => $id, 'camera_id' => $desk->id, 'at' => '2026-12-26T04:59:00Z']]], $this->ingest)->assertOk();
+        $report('2026-12-26')->assertJsonPath('presence.0.last_camera', 'Toko Depan')->assertJsonPath('presence.0.last_seen_at', '2026-12-26T04:59:00+00:00');
+        $report('2026-12-25')->assertJsonPath('presence', []);
+    }
 }

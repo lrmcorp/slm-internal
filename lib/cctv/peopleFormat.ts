@@ -3,12 +3,24 @@ export type StaffRole = keyof typeof STAFF_ROLES;
 
 export type StaffProfile = { id: number; name: string | null; role: StaffRole | null; status: "candidate" | "active"; first_seen_at: string | null };
 
+export type StaffPresence = {
+  id: number;
+  name: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  last_camera: string | null;
+  days: number;
+  cameras: { name: string; seconds: number }[];
+};
+
 export type PeopleReport = {
   from: string;
   to: string;
   admins: { id: number; name: string; served: number; unverified: number; average_seconds: number }[];
   packing: { id: number; name: string; seen_seconds: number; idle_seconds: number }[];
   packing_unnamed: { seen_seconds: number; idle_seconds: number };
+  /** Tidak ada bila server CCTV belum diperbarui. */
+  presence?: StaffPresence[];
   storefront_total: number;
   days: { date: string; served: number; storefront: number; has_data: boolean }[];
   has_events: boolean;

@@ -3746,6 +3746,24 @@ paths:
       responses:
         "200":
           description: Gambar
+  /api/cctv/moments/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    delete:
+      summary: Owner menghapus satu foto toko di server CCTV.
+      responses:
+        "200":
+          description: Terhapus
+        "403":
+          description: Bukan Owner
+  /api/cctv/moments/{id}/photo:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    get:
+      summary: Foto toko saat buka, ramai, atau menjelang tutup. Kepala orang yang terdeteksi disamarkan. Khusus Owner.
+      responses:
+        "200":
+          description: Gambar
   /api/cctv/evidence:
     get:
       summary: Ambil bukti foto/video CCTV berdasarkan transaksi atau packing

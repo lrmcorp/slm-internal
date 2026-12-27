@@ -30,7 +30,7 @@ import numpy as np
 from face_id import FaceReader, fetch_models
 from live_video import FFMPEG, with_resolved_host
 from logic import inside
-from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, vote_identity)
+from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, Whereabouts, vote_identity)
 from person_detector import PersonDetector
 from runtime import redact, via_relay
 from shop_photo import ShopPhotographer
@@ -162,6 +162,26 @@ class CpuBudget:
         self.stretch = min(2.0, max(1.0, wanted))
 
 
+def clothing_look(frame, box) -> np.ndarray | None:
+    """Sebaran warna pakaian di tengah badan: 12 warna dan 4 tingkat terang untuk hitam, abu, dan putih."""
+    height, width = frame.shape[:2]
+    x1, y1, x2, y2 = box
+    side, tall = (x2 - x1) * 0.25, y2 - y1
+    crop = frame[int((y1 + tall * 0.25) * height):int((y1 + tall * 0.6) * height), int((x1 + side) * width):int((x2 - side) * width)]
+    if crop.shape[0] < 4 or crop.shape[1] < 4:
+        return None
+    hue, saturation, value = cv2.split(cv2.cvtColor(cv2.resize(crop, (16, 24), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV))
+    vivid = (saturation > 50) & (value > 40)
+    bins = np.where(vivid, hue // 15, 12 + value // 64)
+    counts = np.bincount(bins.ravel(), minlength=16).astype(np.float32)
+    # Warna di batas dua kelompok tidak boleh melompat hanya karena cahaya berubah sedikit.
+    colours = 0.6 * counts[:12] + 0.2 * np.roll(counts[:12], 1) + 0.2 * np.roll(counts[:12], -1)
+    padded = np.pad(counts[12:], 1, mode="edge")
+    greys = 0.6 * counts[12:] + 0.2 * padded[:-2] + 0.2 * padded[2:]
+    both = np.concatenate([colours, greys])
+    return both / both.sum()
+
+
 class CameraState:
     def __init__(self, camera_id: int, served: RecentKeys | None = None, looked: RecentKeys | None = None):
         self.id = camera_id
@@ -218,12 +238,14 @@ class PeopleWorker:
         # Dipakai bersama semua kamera: orang yang sama di dua kamera dihitung satu kali.
         self.served, self.looked = RecentKeys(), RecentKeys()
         self.gallery = FaceGallery(stay_seconds=number("CCTV_STAFF_STAY_MINUTES", 120, 1, 1440) * 60)
+        self.whereabouts = Whereabouts()
         self.idle = IdleMeter(idle_after=number("CCTV_IDLE_SECONDS", 180, 20, 3600))
         self.photos = ShopPhotographer(self.detector, self.hours, int(number("CCTV_BUSY_PEOPLE", 4, 2, 50)))
         self.cameras: dict[int, CameraState] = {}
         self.feeds: dict[int, CameraFeed] = {}
         self.sharp: dict[int, SharpFeed] = {}
         self.staff_roles: dict[int, str | None] = {}
+        self.last_seen: list[tuple] = []
         self.outbox: deque = deque(maxlen=2000)
         self.network = ThreadPoolExecutor(1, thread_name_prefix="kirim")
         self.pending = None
@@ -244,7 +266,9 @@ class PeopleWorker:
                 track.last_seen = now
         else:
             state.last_detect = now
-            visible = state.visible = state.tracker.update(self.detector.detect(frame if sharp is None else sharp), now)
+            image = frame if sharp is None else sharp
+            people = [{**person, "look": clothing_look(image, person["box"])} for person in self.detector.detect(image)]
+            visible = state.visible = state.tracker.update(people, now)
         if faces or sharp is not None:
             self.identify(state, frame if sharp is None else sharp, visible, now)
         alive = {t.id for t in state.tracker.tracks}
@@ -255,6 +279,8 @@ class PeopleWorker:
         self.queue(state.id, state.storefront.update(visible, zone_of(state.zones, "storefront_zone"), self.is_staff, now), now)
         packing = zone_of(state.zones, "packing_area")
         for track in visible:
+            if track.staff_id is not None:
+                self.queue(state.id, self.whereabouts.see(track.staff_id, state.id, now), now)
             role = self.staff_roles.get(track.staff_id)
             if role == "packing" or (track.staff_id is None and packing and inside(track.foot, packing)):
                 key = (track.staff_id, state.id if track.staff_id is None else None, track.id if track.staff_id is None else None)
@@ -293,6 +319,15 @@ class PeopleWorker:
             self.outbox.append({**event, "source_event_id": str(uuid.uuid4()), "camera_id": camera_id,
                                 "started_at": (clock - timedelta(seconds=now - start)).isoformat(),
                                 "ended_at": (clock - timedelta(seconds=now - end)).isoformat()})
+
+    def collect_whereabouts(self, now: float, everything: bool = False):
+        for camera_id, event in self.whereabouts.close(now, everything):
+            self.queue(camera_id, [event], now)
+
+    def seen_now(self) -> list[dict]:
+        clock, now = datetime.now(timezone.utc), time.monotonic()
+        return [{"staff_id": staff, "camera_id": camera, "at": (clock - timedelta(seconds=now - last)).isoformat()}
+                for staff, camera, last in self.last_seen]
 
     def collect_idle(self, now: float):
         totals: dict = {}
@@ -338,7 +373,7 @@ class PeopleWorker:
                 self.photos.outbox.popleft()
         now = time.monotonic()
         reply = self.session.post(f"{self.api}/api/ingest/people/sync", timeout=15, json={
-            "active": active, "faces_ready": self.faces is not None,
+            "active": active, "faces_ready": self.faces is not None, "staff_seen": self.seen_now(),
             "cameras": [i for i, feed in self.feeds.items() if now - feed.last_frame < 30]})
         reply.raise_for_status()
         return reply.json()
@@ -423,6 +458,7 @@ class PeopleWorker:
                 self.close_feeds(now)
             if now - last_idle >= 300 or not active:
                 self.collect_idle(now)
+                self.collect_whereabouts(now, everything=not active)
                 self.gallery.forget(now)
                 last_idle = now
             if self.pending is not None and self.pending.done():
@@ -434,6 +470,7 @@ class PeopleWorker:
                     LOG.warning("Sinkron laporan orang gagal: %s", redact(type(exc).__name__))
                 self.pending = None
             if self.pending is None and now - last_sync >= (30 if active else 300):
+                self.last_seen = self.whereabouts.latest()
                 self.pending, last_sync = self.network.submit(self.sync, active), now
             worked = False
             self.budget.update(now, time.process_time())
@@ -456,6 +493,8 @@ class PeopleWorker:
         now = time.monotonic()
         self.close_feeds(now)
         self.collect_idle(now)
+        self.last_seen = self.whereabouts.latest()
+        self.collect_whereabouts(now, everything=True)
         try:
             self.network.submit(self.sync, False).result(timeout=8)
         except Exception as exc:
