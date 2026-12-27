@@ -2,6 +2,7 @@ import "server-only";
 
 import { CCTV_BASE_URL, CCTV_TOKEN } from "@/lib/cctv/client";
 import type { PeopleReport, StaffProfile } from "@/lib/cctv/peopleFormat";
+import type { ShopMoment } from "@/lib/cctv/shopMoments";
 
 /** Panggilan ke server CCTV yang meneruskan status aslinya; null berarti server tidak terjangkau. */
 export async function cctvPeopleRequest(path: string, init: RequestInit = {}): Promise<Response | null> {
@@ -26,6 +27,10 @@ async function readJson<T>(path: string): Promise<T | null> {
 }
 
 export const getPeopleReport = (from: string, to: string) => readJson<PeopleReport>(`report?from=${from}&to=${to}`);
+
+export async function listShopMoments(from: string, to: string): Promise<ShopMoment[] | null> {
+  return (await readJson<{ moments: ShopMoment[] }>(`moments?from=${from}&to=${to}`))?.moments ?? null;
+}
 
 export async function listStaffProfiles(): Promise<StaffProfile[] | null> {
   return (await readJson<{ staff: StaffProfile[] }>("staff"))?.staff ?? null;

@@ -381,6 +381,8 @@ Artisan::command('cctv:prune-storage {--days= : Umur retensi foto bukti label da
                 \App\Models\PeopleEvent::where('staff_profile_id', $profile->id)->delete();
                 $profile->delete();
             });
+        \App\Models\ShopMoment::where('taken_at', '<', now()->subDays(max(1, (int) config('cctv.retention_moment_days', 30))))
+            ->eachById(fn ($moment) => $moment->delete());
         \App\Models\PeopleEvent::where('started_at', '<', now()->subDays((int) config('cctv.retention_people_days', 400)))->delete();
     }
 

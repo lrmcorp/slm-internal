@@ -33,6 +33,7 @@ from logic import inside
 from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, vote_identity)
 from person_detector import PersonDetector
 from runtime import redact, via_relay
+from shop_photo import ShopPhotographer
 
 cv2.setNumThreads(1)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s [%(threadName)s] %(message)s")
@@ -218,6 +219,7 @@ class PeopleWorker:
         self.served, self.looked = RecentKeys(), RecentKeys()
         self.gallery = FaceGallery(stay_seconds=number("CCTV_STAFF_STAY_MINUTES", 120, 1, 1440) * 60)
         self.idle = IdleMeter(idle_after=number("CCTV_IDLE_SECONDS", 180, 20, 3600))
+        self.photos = ShopPhotographer(self.detector, self.hours, int(number("CCTV_BUSY_PEOPLE", 4, 2, 50)))
         self.cameras: dict[int, CameraState] = {}
         self.feeds: dict[int, CameraFeed] = {}
         self.sharp: dict[int, SharpFeed] = {}
@@ -325,12 +327,30 @@ class PeopleWorker:
             except (requests.RequestException, ValueError, KeyError) as exc:
                 # Nama staf dan zona tetap diperbarui; calon ini dicoba lagi di putaran berikutnya.
                 LOG.warning("Calon staf belum terkirim: %s", type(exc).__name__)
+        while self.photos.outbox:
+            photo = self.photos.outbox[0]
+            try:
+                self.submit_photo(photo)
+            except requests.RequestException as exc:
+                LOG.warning("Foto toko belum terkirim: %s", type(exc).__name__)
+                break
+            if self.photos.outbox and self.photos.outbox[0] is photo:
+                self.photos.outbox.popleft()
         now = time.monotonic()
         reply = self.session.post(f"{self.api}/api/ingest/people/sync", timeout=15, json={
             "active": active, "faces_ready": self.faces is not None,
             "cameras": [i for i, feed in self.feeds.items() if now - feed.last_frame < 30]})
         reply.raise_for_status()
         return reply.json()
+
+    def submit_photo(self, photo):
+        reply = self.session.post(f"{self.api}/api/ingest/people/moments", timeout=15, data={
+            "kind": photo.kind, "camera_id": photo.camera_id, "people": photo.people, "taken_at": photo.taken_at.isoformat(),
+        }, files={"photo": ("toko.jpg", photo.jpeg, "image/jpeg")})
+        if reply.status_code == 422:
+            LOG.error("Foto toko ditolak server dan dibuang")
+        else:
+            reply.raise_for_status()
 
     def submit_candidate(self, face, clock, now: float):
         reply = self.session.post(f"{self.api}/api/ingest/people/candidates", timeout=15, data={
@@ -426,7 +446,10 @@ class PeopleWorker:
                 self.cameras[camera_id].last_turn = now
                 frame, sharp, faces = frames
                 try:
-                    self.process(self.cameras[camera_id], frame, now, sharp, faces)
+                    state = self.cameras[camera_id]
+                    self.process(state, frame, now, sharp, faces)
+                    customers = sum(not self.is_staff(t) for t in state.visible)
+                    self.photos.look(camera_id, frame if faces else sharp, customers, now, datetime.now(WIB))
                 except Exception as exc:  # satu frame rusak tidak boleh mematikan pekerja dan menghapus wajah di RAM
                     LOG.warning("Frame kamera %d dilewati: %s", camera_id, type(exc).__name__)
             self.stop.wait(0.05 if worked else 0.2 if active else 5)

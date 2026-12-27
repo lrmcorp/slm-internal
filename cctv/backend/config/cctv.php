@@ -32,6 +32,7 @@ return [
     'retention_presence_days' => (int) env('CCTV_PRESENCE_RETENTION_DAYS', 14),
     // Wajah calon staf yang tidak diberi nama dihapus setelah sekian hari; catatan laporan orang setelah 400 hari.
     'retention_candidate_days' => (int) env('CCTV_CANDIDATE_RETENTION_DAYS', 7),
+    'retention_moment_days' => (int) env('CCTV_SHOP_PHOTO_RETENTION_DAYS', 30),
     'retention_people_days' => (int) env('CCTV_PEOPLE_RETENTION_DAYS', 400),
     'min_free_disk_percent' => (float) env('CCTV_MIN_FREE_DISK_PERCENT', env('APP_ENV') === 'testing' ? 0.0 : 15.0),
     // Suara peringatan: Google Cloud Text-to-Speech (Bahasa Indonesia).

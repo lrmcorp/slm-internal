@@ -2,14 +2,18 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
+import { ShopMomentCard } from "@/components/cctv/ShopMomentCard";
 import { StaffFaceForm } from "@/components/cctv/StaffFaceForm";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { Input } from "@/components/ui/Input";
 import { PageContainer, PageHeader, Section } from "@/components/ui/Page";
 import { primaryRole } from "@/lib/auth/roles";
 import { getCurrentRole } from "@/lib/auth/session";
-import { getPeopleReport, listStaffProfiles } from "@/lib/cctv/people";
+import { getPeopleReport, listShopMoments, listStaffProfiles } from "@/lib/cctv/people";
 import { durationText, reportRange, setupNotes, shiftDate } from "@/lib/cctv/peopleFormat";
+import { MOMENT_TITLES, salesAround, salesPerDay } from "@/lib/cctv/shopMoments";
+import { salesForShopMoments } from "@/lib/cctv/shopSales";
+import { formatCurrency } from "@/lib/currency";
 import { formatJakartaDate, formatJakartaDateTime, jakartaDateKey } from "@/lib/date/jakarta";
 import { cctvEnabledForRequest } from "@/lib/features";
 
@@ -50,7 +54,8 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
   const params = await searchParams;
   const today = jakartaDateKey();
   const { from, to } = reportRange(single(params.from), single(params.to), today);
-  const [report, staff] = await Promise.all([getPeopleReport(from, to), listStaffProfiles()]);
+  const [report, staff, moments, sales] = await Promise.all([getPeopleReport(from, to), listStaffProfiles(), listShopMoments(from, to), salesForShopMoments(from, to)]);
+  const notesPerDay = salesPerDay(sales);
   const presets = [["Hari ini", today], ["7 hari", shiftDate(today, -6)], ["30 hari", shiftDate(today, -29)]] as const;
 
   const candidates = staff?.filter((p) => p.status === "candidate") ?? [];
@@ -116,8 +121,20 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
               </Section>
             </div>
 
-            <Section title="Per hari" description="Melihat toko: berhenti di depan toko lebih dari 5 detik. Orang yang hanya lewat tidak dihitung.">
-              <Table head={["Tanggal", "Customer dilayani", "Melihat toko"]} rows={[...report.days].reverse().map((d) => d.has_data ? [dayText(d.date), d.served, d.storefront] : [dayText(d.date), "Tidak ada data", "Tidak ada data"])} />
+            <Section title="Foto toko dan nota" description="Foto diambil saat buka, menjelang tutup, dan saat ramai. Kepala orang disamarkan. Foto ramai dibandingkan dengan nota dari 10 menit sebelum sampai 20 menit sesudahnya.">
+              {moments === null ? <Empty>Foto toko gagal dimuat dari server CCTV.</Empty> : moments.length ? (
+                <ul className="grid grid-cols-1 gap-6 p-5 sm:grid-cols-2 sm:p-6 lg:grid-cols-3">
+                  {moments.map((m) => {
+                    const near = m.kind === "busy" ? salesAround(m.taken_at, sales) : null;
+                    const lines = near ? [`${m.people} orang selain staf`, near.count ? `${near.count} nota, ${formatCurrency(near.total)} (tunai ${formatCurrency(near.cash)})` : near.complete ? "0 nota" : "Belum ada nota, masih ditunggu"] : [];
+                    return <ShopMomentCard key={m.id} id={m.id} title={MOMENT_TITLES[m.kind]} place={m.camera?.location || m.camera?.name || "Kamera sudah dihapus"} time={formatJakartaDateTime(m.taken_at)} lines={lines} warning={near?.complete && !near.count ? "Perlu dicek: ramai tanpa nota" : null} />;
+                  })}
+                </ul>
+              ) : <Empty>Belum ada foto pada tanggal ini.</Empty>}
+            </Section>
+
+            <Section title="Per hari" description="Melihat toko: berhenti di depan toko lebih dari 5 detik. Nota: nota SLM yang tidak dibatalkan.">
+              <Table head={["Tanggal", "Customer dilayani", "Melihat toko", "Nota"]} rows={[...report.days].reverse().map((d) => [dayText(d.date), ...(d.has_data ? [d.served, d.storefront] : ["Tidak ada data", "Tidak ada data"]), notesPerDay.get(d.date) ?? 0])} />
             </Section>
 
             <Section title="Daftar staf" description="Menghapus staf juga menghapus wajah dan catatannya.">

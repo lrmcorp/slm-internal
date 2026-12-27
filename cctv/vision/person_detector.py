@@ -39,8 +39,9 @@ class PersonDetector:
             LOG.info("Model deteksi orang dimuat: %s", os.path.basename(self.model_path))
         return self._net
 
-    def detect(self, frame) -> list[dict]:
+    def detect(self, frame, min_confidence: float | None = None) -> list[dict]:
         """Orang di frame: [{"box": [x1, y1, x2, y2] (0..1), "score": 0..1}], urut dari yang paling yakin."""
+        minimum = self.min_confidence if min_confidence is None else min_confidence
         height, width = frame.shape[:2]
         # Stream DVR memampatkan 16:9 (960x1080, 352x288). Dilebarkan ke 4:3 saja: 16:9 penuh mengecilkan orang yang jauh.
         shown = max(width, height * 4 / 3)
@@ -57,14 +58,14 @@ class PersonDetector:
             output = net.forward()[0]
             grid, strides = self._grids.get(rows) or self._grids.setdefault(rows, _grid(rows))
         scores = output[:, 4] * output[:, 5]  # objectness × kelas 0 (person)
-        keep = scores >= self.min_confidence
+        keep = scores >= minimum
         if not keep.any():
             return []
         found, scores = output[keep], scores[keep]
         centers = (found[:, :2] + grid[keep]) * strides[keep]
         sizes = np.exp(found[:, 2:4]) * strides[keep]
         boxes = np.concatenate([centers - sizes / 2, sizes], axis=1) / ratio
-        picked = cv2.dnn.NMSBoxes(boxes.tolist(), scores.tolist(), self.min_confidence, 0.45)
+        picked = cv2.dnn.NMSBoxes(boxes.tolist(), scores.tolist(), minimum, 0.45)
         result = []
         for index in np.array(picked).flatten():
             x, y, w, h = boxes[index]
