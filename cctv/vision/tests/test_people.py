@@ -38,13 +38,66 @@ class TrackerTest(unittest.TestCase):
         self.assertAlmostEqual(.3, a.foot[0], 3)
 
     def test_name_needs_two_votes(self):
-        t = track("a", .5)
-        vote_identity(t, 3)
+        tracker, t = PersonTracker(), track("a", .5)
+        tracker.tracks = [t]
+        vote_identity(tracker, t, 3)
         self.assertIsNone(t.staff_id)
-        vote_identity(t, 3)
+        vote_identity(tracker, t, 3)
         self.assertEqual(3, t.staff_id)
-        vote_identity(t, 4)
+        vote_identity(tracker, t, 4)
         self.assertEqual(3, t.staff_id)
+
+    def test_name_belongs_to_one_person_per_camera(self):
+        tracker, a, b = PersonTracker(), track("a", .2, 3), track("b", .7)
+        tracker.tracks = [a, b]
+        for _ in range(2):
+            vote_identity(tracker, b, 3)
+        self.assertEqual((None, 3), (a.staff_id, b.staff_id))
+
+
+class CrossingTest(unittest.TestCase):
+    """Dua orang saling menutupi, lalu terpisah lagi."""
+    def cross(self, admin_look, customer_look):
+        tracker = PersonTracker()
+        admin = tracker.update([{**person(.4), "look": admin_look}, {**person(.6), "look": customer_look}], 0)[0]
+        tracker.name(admin, 1)
+        tracker.update([{**person(.48), "look": admin_look}, {**person(.52), "look": customer_look}], 1)
+        seen = tracker.update([{**person(.35), "look": admin_look}, {**person(.65), "look": customer_look}], 2)
+        return tracker, admin, seen
+
+    def test_different_clothes_keep_the_name(self):
+        look = ClothingTest().look
+        _, admin, seen = self.cross(look((60, 60, 200)), look((200, 90, 40)))
+        self.assertEqual([1, None], [t.staff_id for t in seen])
+
+    def test_same_clothes_lose_the_name_until_one_face_match(self):
+        look = ClothingTest().look((60, 60, 200))
+        tracker, _, seen = self.cross(look, look)
+        self.assertEqual([None, None], [t.staff_id for t in seen])
+        self.assertEqual([{1}, {1}], [t.maybe for t in seen])
+        vote_identity(tracker, seen[1], 1)
+        self.assertEqual([(None, set()), (1, set())], [(t.staff_id, t.maybe) for t in seen])
+
+
+class FlowTest(unittest.TestCase):
+    def test_box_follows_the_person_between_detections_and_rewinds_to_an_older_picture(self):
+        rng = np.random.default_rng(3)
+        ground, body = rng.integers(90, 110, (288, 352, 3), np.uint8), rng.integers(0, 255, (18, 6, 3), np.uint8).repeat(8, 0).repeat(8, 1)
+        def scene(x):
+            image = ground.copy()
+            image[100:244, x:x + 48] = body
+            return image
+        state = pw.CameraState(1)
+        start = [100 / 352, 100 / 288, 148 / 352, 244 / 288]
+        t = PersonTrack("a", list(start), 0, 0)
+        state.tracker.tracks = [t]
+        for step in range(6):
+            t.last_seen = step * .2
+            state.follow(scene(100 + 4 * step), step * .2)
+        self.assertAlmostEqual(120 / 352, t.box[0], 2)
+        dx, dy = state.moves_since(scene(108), 1.0)["a"]
+        self.assertAlmostEqual(12 / 352, dx, 2)
+        self.assertAlmostEqual(0, dy, 2)
 
 
 class ClothingTest(unittest.TestCase):
@@ -114,6 +167,16 @@ class ServedTest(unittest.TestCase):
         self.assertEqual([], self.meet(60, x=.95))
         self.assertEqual([], self.meet(60, other=track("b", .6, 2)))
         self.assertEqual([], self.meet(60, admins={9}))
+
+    def test_name_in_doubt_for_a_moment_continues_but_mostly_doubtful_does_not_count(self):
+        for sure, expected in ((range(0, 12), 1), (range(0, 3), 0)):
+            counter, events = ServiceCounter(), []
+            admin, customer = track("admin", .5, 1), track("c", .6)
+            for now in range(20):
+                admin.staff_id, admin.maybe = (1, set()) if now in sure else (None, {1})
+                events += counter.update([admin, customer], {1}, lambda t: bool(t.names), now)
+            events += counter.flush(20, lambda t: bool(t.names))
+            self.assertEqual(expected, len(events))
 
     def test_same_face_is_not_counted_twice(self):
         counter, events = ServiceCounter(), []
@@ -274,15 +337,48 @@ class WorkerTest(unittest.TestCase):
         w = self.worker(lambda: [])
         state = w.cameras[1] = pw.CameraState(1)
         feed = w.feeds[1] = mock.Mock(last_frame=100, take=mock.Mock(return_value="kecil"))
-        w.sharp[1] = mock.Mock(take=mock.Mock(return_value="utama"))
+        w.sources[1] = ("utama", "kecil")
+        w.sharp[1] = mock.Mock(take=mock.Mock(return_value="utama"), fresh=mock.Mock(return_value=True), almost=mock.Mock(return_value=False))
         self.assertEqual(("kecil", "utama", False), w.next_frames(1, 100))
         state.last_turn = 100
+        w.sharp[1].fresh.return_value = False
         self.assertIsNone(w.next_frames(1, 101))
         state.storefront.anchors["x"] = ((0, 0), 100)
         self.assertIsNotNone(w.next_frames(1, 101))
+        w.sharp[1].almost.return_value = True
+        self.assertIsNone(w.next_frames(1, 101))
+        w.sharp[1].almost.return_value = False
         feed.take.return_value = None
         self.assertIsNone(w.next_frames(1, 104))
         self.assertEqual(("utama", None, True), w.next_frames(1, 120))
+
+    def test_heavy_streams_open_only_where_needed_and_take_turns(self):
+        w, clock = self.worker(lambda: []), datetime(2026, 12, 26, 5, tzinfo=timezone.utc)
+        opened = lambda *a: mock.Mock(is_alive=lambda: True)
+        w.max_sharp = 2
+        for camera in range(1, 5):
+            w.sources[camera], w.cameras[camera] = (f"utama{camera}", f"kecil{camera}"), pw.CameraState(camera)
+            w.feeds[camera] = mock.Mock(last_frame=1200)
+        w.photos = mock.Mock(due=lambda *a: False)
+        with mock.patch.object(pw, "SharpFeed", side_effect=opened), mock.patch.object(pw, "CameraFeed", side_effect=opened):
+            w.tune(1000, clock)
+            self.assertEqual(({}, {}), (w.sharp, w.close))
+            for camera in (1, 2, 3):
+                w.cameras[camera].people_at = 1070
+            w.cameras[1].close_at = 1000
+            w.tune(1001, clock)
+            self.assertEqual(([1, 2], [1]), (sorted(w.sharp), sorted(w.close)))
+            w.tune(1070, clock)
+            self.assertIn(3, w.sharp)
+            self.assertEqual((2, []), (len(w.sharp), sorted(w.close)))
+            w.tune(1200, clock)
+            self.assertEqual({}, w.sharp)
+
+    def test_extra_channels_share_the_recorder_address(self):
+        with mock.patch.dict(os.environ, {"CCTV_CHANNELS": "1-3, 14", "CCTV_CAMERA_14_URL": "rtsp://u:p@h/Streaming/Channels/1401"}):
+            self.assertEqual("rtsp://u:p@h/Streaming/Channels/201", pw.camera_url("CCTV_CAMERA_2_URL"))
+            self.assertEqual("rtsp://u:p@h/Streaming/Channels/1401", pw.camera_url("CCTV_CAMERA_14_URL"))
+            self.assertEqual("", pw.camera_url("CCTV_CAMERA_9_URL"))
 
     def test_cpu_budget_slows_down_and_recovers(self):
         budget = pw.CpuBudget(0.17, 0, 0)
@@ -290,7 +386,7 @@ class WorkerTest(unittest.TestCase):
         for now in range(15, 151, 15):
             used += 15 * 0.4
             budget.update(now, used)
-        self.assertEqual(2.0, budget.stretch)
+        self.assertEqual(pw.CpuBudget.LONGEST, budget.stretch)
         for now in range(165, 400, 15):
             budget.update(now, used)
         self.assertEqual(1.0, budget.stretch)

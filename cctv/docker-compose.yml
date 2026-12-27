@@ -11,6 +11,7 @@ x-logging: &default-logging
 x-backend-env: &backend-env
   APP_URL: ${APP_URL:-https://cctv.lrmslm.com}
   CCTV_INGEST_TOKEN: ${CCTV_INGEST_TOKEN:?isi CCTV_INGEST_TOKEN di .env atau environment stack}
+  CCTV_CHANNELS: ${CCTV_CHANNELS:-}
   # Lewat Cloudflare (https). Nginx mkr menolak koneksi yang tidak datang dari Cloudflare.
   SLM_BASE_URL: ${SLM_BASE_URL:-https://mkr.lrmslm.com}
   SLM_LOOKUP_PATH: ${SLM_LOOKUP_PATH:-/api/cctv/labels/lookup}
@@ -93,6 +94,7 @@ services:
       CCTV_CAMERA_14_URL: ${CCTV_CAMERA_14_URL:-${CCTV_RTSP_14:-}}
       CCTV_CAMERA_13_URL: ${CCTV_CAMERA_13_URL:-${CCTV_RTSP_13:-}}
       CCTV_CAMERA_12_URL: ${CCTV_CAMERA_12_URL:-${CCTV_RTSP_12:-}}
+      CCTV_CHANNELS: ${CCTV_CHANNELS:-}
       GO2RTC_LOG_LEVEL: ${GO2RTC_LOG_LEVEL:-warn}
     # ±20 MB relay + ±50 MB per kamera yang ditonton dari browser tanpa H.265 (diubah ke H.264).
     mem_limit: ${CCTV_GO2RTC_MEM_LIMIT:-256m}
@@ -181,12 +183,14 @@ services:
       CCTV_CAMERA_14_URL: ${CCTV_CAMERA_14_URL:-${CCTV_RTSP_14:-}}
       CCTV_CAMERA_13_URL: ${CCTV_CAMERA_13_URL:-${CCTV_RTSP_13:-}}
       CCTV_CAMERA_12_URL: ${CCTV_CAMERA_12_URL:-${CCTV_RTSP_12:-}}
+      CCTV_CHANNELS: ${CCTV_CHANNELS:-}
       CCTV_RTSP_RELAY: ${CCTV_RTSP_RELAY-rtsp://go2rtc:8554}
       CCTV_PERSON_MIN_CONFIDENCE: ${CCTV_PERSON_MIN_CONFIDENCE:-0.45}
       CCTV_PEOPLE_ENABLED: ${CCTV_PEOPLE_ENABLED:-true}
       CCTV_PEOPLE_HOURS: ${CCTV_PEOPLE_HOURS:-07:00-19:00}
       CCTV_PEOPLE_FPS: ${CCTV_PEOPLE_FPS:-0.5}
       CCTV_PEOPLE_CPU_PERCENT: ${CCTV_PEOPLE_CPU_PERCENT:-17}
+      CCTV_PEOPLE_MAX_MAIN_STREAMS: ${CCTV_PEOPLE_MAX_MAIN_STREAMS:-6}
       CCTV_SERVED_SECONDS: ${CCTV_SERVED_SECONDS:-15}
       CCTV_STOREFRONT_SECONDS: ${CCTV_STOREFRONT_SECONDS:-5}
       CCTV_IDLE_SECONDS: ${CCTV_IDLE_SECONDS:-180}

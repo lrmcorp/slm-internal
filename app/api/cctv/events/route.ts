@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { CCTV_TOKEN, fetchSnapshotCaptureDate, matchesToken } from "@/lib/cctv/client";
 import { notifyCctvAlert, notifyCctvStaff } from "@/lib/push/notify";
 import { dailyReportText, type PeopleReport } from "@/lib/cctv/peopleFormat";
+import { salesDigest } from "@/lib/cctv/shopSales";
 
 function verifyToken(request: Request, rawBody?: string): boolean {
   // 1. Cek Header X-CCTV-Token
@@ -106,13 +107,26 @@ export async function POST(request: Request) {
     // Dua kejadian ini hanya notifikasi; datanya tetap di server CCTV.
     if (payload.event_type === "staff_candidate" || payload.event_type === "people_daily_report") {
       const report = payload.data as unknown as PeopleReport | undefined;
-      const complete = Array.isArray(report?.admins) && Array.isArray(report?.packing) && Boolean(report?.packing_unnamed);
+      const complete = Array.isArray(report?.admins) && Array.isArray(report?.packing) && Boolean(report?.packing_unnamed)
+        && [report?.from, report?.to].every((day) => /^\d{4}-\d{2}-\d{2}$/.test(String(day)));
       if (payload.event_type === "people_daily_report" && !complete) {
         return NextResponse.json({ error: "Invalid payload: data laporan tidak lengkap" }, { status: 400 });
       }
+      let body = payload.message?.trim() || "Ada wajah yang perlu diberi nama.";
+      if (payload.event_type === "people_daily_report") {
+        const sales = await salesDigest(report!.from, report!.to).catch((error) => {
+          console.error("[cctv] nota untuk laporan gagal dibaca:", error instanceof Error ? error.message : error);
+          return null;
+        });
+        // Tanpa data kamera dan tanpa nota berarti toko tutup.
+        if (!report!.has_events && sales?.notes === 0) {
+          return NextResponse.json({ status: "skipped", received_id: payload.event_id || null, event_type: payload.event_type });
+        }
+        body = dailyReportText(report!, sales);
+      }
       await notifyCctvStaff({
         title: payload.title?.trim() || "Laporan CCTV",
-        body: payload.event_type === "people_daily_report" ? dailyReportText(report!) : payload.message?.trim() || "Ada wajah yang perlu diberi nama.",
+        body,
         tag: `cctv-${payload.event_id || payload.event_type}`,
       });
       return NextResponse.json({ status: "ok", received_id: payload.event_id || null, event_type: payload.event_type });

@@ -51,7 +51,7 @@ export type ProductReportResult = {
   generatedAt: string;
 };
 
-function parseProductRef(productRef: string) {
+export function parseProductRef(productRef: string) {
   const parts = productRef.trim().split(/\s+/);
   const code = parts[0] || productRef;
   const name = parts.slice(1).join(" ") || code;

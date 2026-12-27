@@ -6,6 +6,19 @@ set -eu
 CONFIG=/tmp/go2rtc.yaml
 umask 077
 
+# Kanal tambahan dari CCTV_CHANNELS (mis. "1-16"): alamatnya mengikuti kamera pertama yang sudah diisi, di DVR yang sama.
+extra_channels() {
+  template=$(env | grep -E '^CCTV_CAMERA_[0-9]+_URL=rtsp.*/Streaming/Channels/[0-9]+0[1-9]' | sort | head -n 1 | cut -d= -f2-)
+  [ -n "$template" ] || return 0
+  printf '%s' "${CCTV_CHANNELS:-}" | tr -d ' ' | tr ',' '\n' | grep -E '^[0-9]{1,2}(-[0-9]{1,2})?$' | while IFS=- read -r first last; do
+    seq "$first" "${last:-$first}"
+  done | sort -nu | while read -r n; do
+    if [ "$n" -ge 1 ] && [ "$n" -le 32 ] && ! env | grep -qE "^CCTV_CAMERA_${n}_URL=rtsp"; then
+      printf 'CCTV_CAMERA_%s_URL=%s\n' "$n" "$(printf '%s' "$template" | sed -E "s#(/Streaming/Channels/)[0-9]+(0[1-9])#\\1${n}\\2#")"
+    fi
+  done
+}
+
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
 
 {
@@ -21,7 +34,7 @@ quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/''/g")"; }
   echo "srtp:"
   echo "  listen: ''"
   echo "streams:"
-  env | grep -E '^CCTV_CAMERA_[0-9]+_URL=rtsp' | sort | while IFS= read -r line; do
+  { env | grep -E '^CCTV_CAMERA_[0-9]+_URL=rtsp' || true; extra_channels; } | sort | while IFS= read -r line; do
     url=${line#*=}
     channel=$(printf '%s' "$url" | sed -nE 's#^.*/Streaming/Channels/([0-9]+)0[1-9]([?].*)?$#\1#p')
     [ -n "$channel" ] || continue

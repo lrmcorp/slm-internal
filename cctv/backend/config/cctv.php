@@ -1,6 +1,8 @@
 <?php
 
 return [
+    // Kanal DVR yang dipantau, mis. "1-16". Kosong: hanya kamera yang sudah terdaftar.
+    'channels' => (string) env('CCTV_CHANNELS', ''),
     'ingest_token' => env('CCTV_INGEST_TOKEN'),
     'slm_base_url' => env('SLM_BASE_URL'),
     'slm_lookup_path' => env('SLM_LOOKUP_PATH', '/api/cctv/labels/lookup'),

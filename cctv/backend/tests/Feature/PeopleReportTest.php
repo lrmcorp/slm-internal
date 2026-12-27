@@ -158,4 +158,49 @@ class PeopleReportTest extends TestCase
         $report('2026-12-26')->assertJsonPath('presence.0.last_camera', 'Toko Depan')->assertJsonPath('presence.0.last_seen_at', '2026-12-26T04:59:00+00:00');
         $report('2026-12-25')->assertJsonPath('presence', []);
     }
+
+    public function test_midday_reports_are_sent_without_camera_data_too(): void
+    {
+        $this->artisan('cctv:people-daily', ['--slot' => '11.00'])->assertSuccessful();
+        Queue::assertPushed(SendSlmWebhookNotification::class, fn ($job) => $job->eventData['title'] === 'Laporan CCTV jam 11.00'
+            && str_ends_with($job->eventData['event_id'], '_11.00') && $job->eventData['data']['has_events'] === false);
+        $times = collect(app(\Illuminate\Console\Scheduling\Schedule::class)->events())
+            ->filter(fn ($e) => str_contains((string) $e->command, 'cctv:people-daily'))->map(fn ($e) => [$e->expression, $e->timezone])->values()->all();
+        $this->assertSame([['0 11 * * *', 'Asia/Jakarta'], ['0 15 * * *', 'Asia/Jakarta'], ['10 19 * * *', 'Asia/Jakarta']], $times);
+    }
+
+    public function test_packages_belong_to_the_only_packer_in_view(): void
+    {
+        Carbon::setTestNow('2026-12-26T09:00:00Z');
+        $camera = Camera::create(['name' => 'Camera 14', 'stream_env_key' => 'CCTV_CAMERA_14_URL']);
+        [$budi, $andi] = [$this->candidate(), $this->candidate()];
+        foreach ([[$budi, 'Budi'], [$andi, 'Andi']] as [$id, $name]) {
+            $this->putJson("/api/v1/slm/people/staff/{$id}", ['name' => $name, 'role' => 'packing'], $this->slm)->assertOk();
+        }
+        $stay = fn (int $id, string $start, string $end) => ['camera_id' => $camera->id, 'ended_at' => "2026-12-26T{$end}:00Z"] + $this->event('presence', $id, "2026-12-26T{$start}:00Z", 60);
+        $this->send([$stay($budi, '02:00', '05:00'), $stay($andi, '04:30', '05:00')])->assertOk();
+        // Jeda Budi 10, 20, dan 12 menit; 02:42 ke 04:00 lebih dari satu jam; 04:40 ada dua orang; 08:00 tidak ada siapa pun.
+        foreach (['02:00', '02:10', '02:30', '02:42', '04:00', '04:40', '08:00'] as $i => $time) {
+            \App\Models\LabelRecord::create(['camera_id' => $camera->id, 'field_one' => "261226-0{$i}", 'confidence' => 1, 'review_status' => 'auto_verified',
+                'first_seen_at' => "2026-12-26 {$time}:00", 'last_seen_at' => "2026-12-26 {$time}:00"]);
+        }
+        $report = $this->getJson('/api/v1/slm/people/report?from=2026-12-26&to=2026-12-26', $this->slm)->assertOk()
+            ->assertJsonPath('packages_total', 7)->assertJsonPath('packages_unassigned', 2);
+        $people = collect($report->json('packing'))->keyBy('name');
+        $this->assertSame([5, 720], [$people['Budi']['packages'], $people['Budi']['seconds_per_package']]);
+        $this->assertSame([0, null], [$people['Andi']['packages'], $people['Andi']['seconds_per_package']]);
+    }
+
+    public function test_extra_channels_are_registered_once_and_never_look_offline(): void
+    {
+        Camera::create(['name' => 'Meja packing', 'stream_env_key' => 'CCTV_CAMERA_14_URL']);
+        config(['cctv.channels' => '1-3, 14, 99']);
+        Camera::registerExtraChannels();
+        Camera::registerExtraChannels();
+        $this->assertSame(['Meja packing', 'Camera 1', 'Camera 2', 'Camera 3'], Camera::orderBy('id')->pluck('name')->all());
+        $this->assertSame([2, null], [Camera::firstWhere('name', 'Camera 2')->dvrChannel(), (new Camera(['stream_env_key' => 'CCTV_CAMERA_9_URL']))->dvrChannel()]);
+        Carbon::setTestNow(now()->addHour());
+        $this->artisan('cctv:check-health')->assertSuccessful();
+        $this->assertSame(0, Incident::count());
+    }
 }

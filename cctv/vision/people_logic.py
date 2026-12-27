@@ -29,6 +29,21 @@ class PersonTrack:
     last_face_try: float = float("-inf")
     votes: dict = field(default_factory=dict)
     look: np.ndarray | None = None
+    # Nama yang mungkin, setelah berpapasan dan sebelum wajahnya terbaca lagi.
+    maybe: set = field(default_factory=set)
+    denied: int = 0
+    # Jejak lain yang baru saja saling menutupi dengan orang ini.
+    mixed: set = field(default_factory=set)
+    speed: tuple[float, float] = (0.0, 0.0)
+    moved: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def names(self) -> set:
+        return {self.staff_id} if self.staff_id is not None else self.maybe
+
+    def shift(self, dx: float, dy: float):
+        self.moved = self.moved[0] + dx, self.moved[1] + dy
+        self.box = [self.box[0] + dx, self.box[1] + dy, self.box[2] + dx, self.box[3] + dy]
 
     @property
     def height(self) -> float:
@@ -55,6 +70,12 @@ def _overlap(a, b) -> float:
     return max(0.0, min(a[2], b[2]) - max(a[0], b[0])) / max(0.01, a[2] - a[0])
 
 
+def _covered(a, b) -> float:
+    """Bagian kotak yang lebih kecil yang tertutup kotak lain."""
+    shared = max(0.0, min(a[2], b[2]) - max(a[0], b[0])) * max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    return shared / max(1e-6, min((a[2] - a[0]) * (a[3] - a[1]), (b[2] - b[0]) * (b[3] - b[1])))
+
+
 def look_difference(a, b) -> float:
     """Beda warna pakaian (Hellinger): 0 sama, 1 sama sekali berbeda. 0 bila salah satunya tidak diketahui."""
     if a is None or b is None:
@@ -63,10 +84,20 @@ def look_difference(a, b) -> float:
 
 
 class PersonTracker:
-    """Warna pakaian hanya membantu memilih jejak yang tepat. Nama tidak pernah diberikan dari warna: seragam bisa sama."""
+    """Memasangkan deteksi ke jejak dari tempat dan warna pakaian. Nama tidak pernah diberikan dari sini.
+
+    Bila dua orang berpapasan dan tidak jelas siapa yang mana, nama dilepas sampai wajahnya terbaca lagi.
+    """
 
     # Cahaya yang berubah membuat beda sampai sekitar 0.5 pada pakaian yang sama.
     OTHER_PERSON = 0.8
+    # Selisih biaya minimal antara pasangan terbaik dan pasangan lain supaya nama tetap dipercaya.
+    SURE_MARGIN = 0.2
+    # Tanpa saingan pun, orang yang tiba-tiba jauh dari tempat terakhirnya bisa jadi orang lain.
+    SURE_COST = 0.6
+    # Orang yang saling menutupi lebih dari ini hanya bisa dibedakan dari pakaian, dengan selisih minimal CLOTHES_SURE.
+    MIXED = 0.4
+    CLOTHES_SURE = 0.25
 
     def __init__(self, forget_seconds: float = 8.0):
         self.forget_seconds = forget_seconds
@@ -78,7 +109,7 @@ class PersonTracker:
         boxes, looks = [list(p["box"]) for p in people], [p.get("look") for p in people]
         # Saat berhimpitan, warna orang di depan ikut terbaca di kotak orang di belakang.
         crowded = [any(i != j and _overlap(a, b) > 0.15 for j, b in enumerate(boxes)) for i, a in enumerate(boxes)]
-        pairs = []
+        costs: dict[tuple[int, str], float] = {}
         for i, box in enumerate(boxes):
             height, foot = box[3] - box[1], ((box[0] + box[2]) / 2, box[3])
             for track in self.tracks:
@@ -88,24 +119,110 @@ class PersonTracker:
                     difference = look_difference(looks[i], track.look)
                     if difference > self.OTHER_PERSON and not crowded[i]:
                         continue
-                    pairs.append((distance + difference, i, track))
-        pairs.sort(key=lambda pair: pair[0])
-        used, visible = set(), []
-        for _, i, track in pairs:
-            if i in used or track in visible:
-                continue
-            used.add(i)
-            track.box, track.last_seen = boxes[i], now
-            if looks[i] is not None and not crowded[i]:
-                track.look = looks[i] if track.look is None else 0.7 * track.look + 0.3 * looks[i]
-            visible.append(track)
+                    costs[i, track.id] = distance + (0.5 if crowded[i] else 1) * difference
+        owner = self._assign(costs, len(boxes))
+        self._doubt(costs, owner)
+        self._after_mixing({track.id: looks[i] for i, track in owner.items() if not crowded[i]})
+        visible = []
         for i, box in enumerate(boxes):
-            if i not in used:
+            track = owner.get(i)
+            if track is None:
                 track = PersonTrack(uuid.uuid4().hex, box, now, now, look=None if crowded[i] else looks[i])
                 self.tracks.append(track)
-                visible.append(track)
+            else:
+                track.box, track.last_seen = box, now
+                if looks[i] is not None and not crowded[i]:
+                    track.look = looks[i] if track.look is None else 0.7 * track.look + 0.3 * looks[i]
+            visible.append(track)
         self.tracks = [t for t in self.tracks if now - t.last_seen <= self.forget_seconds]
+        self.mix()
         return visible
+
+    def mix(self):
+        """Catat orang yang saling menutupi, termasuk di antara dua deteksi."""
+        for i, a in enumerate(self.tracks):
+            for b in self.tracks[i + 1:]:
+                if (a.names or b.names) and _covered(a.box, b.box) > self.MIXED:
+                    a.mixed.add(b.id)
+                    b.mixed.add(a.id)
+
+    def _after_mixing(self, clear: dict):
+        by_id = {t.id: t for t in self.tracks}
+        for track in self.tracks:
+            if not track.mixed or track.id not in clear:
+                continue
+            for other in [by_id.get(key) for key in track.mixed]:
+                known = other is not None and all(v is not None for v in (clear[track.id], track.look, other.look))
+                if known and look_difference(clear[track.id], other.look) - look_difference(clear[track.id], track.look) > self.CLOTHES_SURE:
+                    continue
+                if track.names or (other and other.names):
+                    self._unsure([t for t in (track, other) if t])
+            track.mixed = set()
+
+    def crossing(self) -> bool:
+        """Staf bernama sedang bergerak di dekat orang lain."""
+        return any(a.names and a is not b and body_distance(a.foot, a.height, b.foot, b.height) < 0.6
+                   and hypot(a.speed[0] - b.speed[0], a.speed[1] - b.speed[1]) > 0.04
+                   for a in self.tracks for b in self.tracks)
+
+    def _assign(self, costs, count: int) -> dict[int, PersonTrack]:
+        """Pasangan terdekat dulu, lalu tukar dua pasangan selama jumlah biayanya turun."""
+        by_id = {t.id: t for t in self.tracks}
+        owner: dict[int, str] = {}
+        for (i, key), _ in sorted(costs.items(), key=lambda item: item[1]):
+            if i not in owner and key not in owner.values():
+                owner[i] = key
+        for _ in range(count):
+            changed = False
+            for i in owner:
+                for j in owner:
+                    a, b = costs.get((i, owner[j])), costs.get((j, owner[i]))
+                    if i < j and a is not None and b is not None and a + b + 1e-9 < costs[i, owner[i]] + costs[j, owner[j]]:
+                        owner[i], owner[j] = owner[j], owner[i]
+                        changed = True
+            if not changed:
+                break
+        return {i: by_id[key] for i, key in owner.items()}
+
+    def _doubt(self, costs, owner):
+        spot = {track.id: i for i, track in owner.items()}
+        groups = []
+        for i, track in owner.items():
+            own = costs[i, track.id]
+            for other in self.tracks:
+                if other is track or (i, other.id) not in costs or not (track.names or other.names) or track.names == other.names:
+                    continue
+                j = spot.get(other.id)
+                if j is None:
+                    # Orang lain sedang tidak terlihat: bisa jadi dialah yang muncul di sini.
+                    gap = costs[i, other.id] - own
+                elif (j, track.id) in costs:
+                    gap = costs[i, other.id] + costs[j, track.id] - own - costs[j, other.id]
+                else:
+                    continue
+                if gap < self.SURE_MARGIN:
+                    groups.append((track, other))
+            if own > self.SURE_COST and track.names:
+                groups.append((track,))
+        for group in groups:
+            self._unsure(group)
+
+    @staticmethod
+    def _unsure(group):
+        names = set().union(*(t.names for t in group))
+        for track in group:
+            track.staff_id, track.maybe, track.denied = None, set(names), 0
+            # Satu wajah yang cocok cukup untuk memasang kembali nama yang diragukan.
+            track.votes = {name: 1 for name in names}
+
+    def name(self, track: PersonTrack, staff_id: int):
+        """Satu nama hanya untuk satu orang di kamera yang sama."""
+        track.staff_id, track.maybe, track.votes = staff_id, set(), {staff_id: 1}
+        for other in self.tracks:
+            if other is not track and staff_id in other.names:
+                other.staff_id = None if other.staff_id == staff_id else other.staff_id
+                other.maybe.discard(staff_id)
+                other.votes.pop(staff_id, None)
 
 
 @dataclass
@@ -209,6 +326,7 @@ class Meeting:
     customer: PersonTrack
     started: float
     last_near: float
+    last_sure: float = 0.0
 
 
 class ServiceCounter:
@@ -221,15 +339,20 @@ class ServiceCounter:
         self.recent = recent or RecentKeys()
 
     def update(self, visible: list[PersonTrack], admins: set[int], is_staff, now: float) -> list[dict]:
-        for admin in (t for t in visible if t.staff_id in admins):
+        for admin, name in [(t, name) for t in visible for name in t.names & admins]:
             for other in visible:
-                if other is admin or is_staff(other):
+                if other is admin or (is_staff(other) and not other.maybe):
+                    continue
+                if (admin.maybe or other.maybe) and (name, other.id) not in self.meetings:
+                    # Pertemuan baru hanya dimulai saat jelas siapa adminnya dan siapa customernya.
                     continue
                 ratio = other.height / admin.height
                 if not 0.6 <= ratio <= 1.67 or body_distance(admin.foot, admin.height, other.foot, other.height) > self.distance:
                     continue
-                meeting = self.meetings.setdefault((admin.staff_id, other.id), Meeting(admin.staff_id, other, now, now))
+                meeting = self.meetings.setdefault((name, other.id), Meeting(name, other, now, now))
                 meeting.last_near = now
+                if not admin.maybe:
+                    meeting.last_sure = now
         return self._close(now, is_staff, force=False)
 
     def pending(self) -> bool:
@@ -247,7 +370,7 @@ class ServiceCounter:
             del self.meetings[key]
             seconds = meeting.last_near - meeting.started
             # Bisa saja baru dikenali sebagai staf di tengah percakapan.
-            if seconds < self.min_seconds or is_staff(meeting.customer):
+            if seconds < self.min_seconds or is_staff(meeting.customer) or meeting.last_sure - meeting.started < seconds / 2:
                 continue
             if self.recent.add((meeting.staff_id, meeting.customer.person_key), now):
                 done.append({"type": "served", "staff_id": meeting.staff_id, "seconds": round(seconds),
@@ -385,12 +508,11 @@ class StorefrontCounter:
         self.counted &= alive
 
 
-def vote_identity(track: PersonTrack, staff_id: int | None):
+def vote_identity(tracker: PersonTracker, track: PersonTrack, staff_id: int | None):
     """Nama dipasang setelah dua pengenalan yang sama, dan diganti hanya bila wajah lain muncul dua kali."""
     if staff_id is None:
         return
     votes = track.votes
     votes[staff_id] = votes.get(staff_id, 0) + 1
     if votes[staff_id] >= 2:
-        track.staff_id = staff_id
-        track.votes = {staff_id: 1}
+        tracker.name(track, staff_id)

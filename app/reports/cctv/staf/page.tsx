@@ -12,7 +12,7 @@ import { getCurrentRole } from "@/lib/auth/session";
 import { getPeopleReport, listShopMoments, listStaffProfiles } from "@/lib/cctv/people";
 import { durationText, reportRange, setupNotes, shiftDate } from "@/lib/cctv/peopleFormat";
 import { MOMENT_TITLES, salesAround, salesPerDay } from "@/lib/cctv/shopMoments";
-import { salesForShopMoments } from "@/lib/cctv/shopSales";
+import { salesDigest, salesForShopMoments } from "@/lib/cctv/shopSales";
 import { formatCurrency } from "@/lib/currency";
 import { formatJakartaDate, formatJakartaDateTime, formatJakartaDateTimeCompact, formatJakartaTime, jakartaDateKey } from "@/lib/date/jakarta";
 import { cctvEnabledForRequest } from "@/lib/features";
@@ -54,7 +54,7 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
   const params = await searchParams;
   const today = jakartaDateKey();
   const { from, to } = reportRange(single(params.from), single(params.to), today);
-  const [report, staff, moments, sales] = await Promise.all([getPeopleReport(from, to), listStaffProfiles(), listShopMoments(from, to), salesForShopMoments(from, to)]);
+  const [report, staff, moments, sales, digest] = await Promise.all([getPeopleReport(from, to), listStaffProfiles(), listShopMoments(from, to), salesForShopMoments(from, to), salesDigest(from, to)]);
   const notesPerDay = salesPerDay(sales);
   const presets = [["Hari ini", today], ["7 hari", shiftDate(today, -6)], ["30 hari", shiftDate(today, -29)]] as const;
 
@@ -113,6 +113,19 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
                   <Table head={["Admin", "Customer", "Rata-rata", "Wajah tak terbaca"]} rows={report.admins.map((a) => [a.name, a.served, a.served ? durationText(a.average_seconds) : "-", a.unverified])} />
                 ) : <Empty>Belum ada admin yang diberi nama.</Empty>}
                 {report.admins.some((a) => a.unverified > 0) && <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600 sm:px-6">Wajah tak terbaca: lawan bicaranya bisa jadi rekan kerja, bukan customer.</p>}
+              </Section>
+
+              <Section title="Kecepatan packing" description="Jeda antar paket orang yang sama, dari label nota yang terbaca kamera. Waktu mengisi sampai menjahit karung belum bisa diukur terpisah.">
+                {report.packing.length ? (
+                  <Table head={["Nama", "Paket", "Waktu per paket"]} rows={report.packing.map((p) => [p.name, p.packages ?? 0, p.seconds_per_package ? `sekitar ${durationText(p.seconds_per_package)}` : "Belum cukup data"])} />
+                ) : <Empty>Belum ada tim packing yang diberi nama.</Empty>}
+                {Boolean(report.packages_unassigned) && <p className="border-t border-slate-100 px-5 py-3 text-sm text-slate-600 sm:px-6">{report.packages_unassigned} dari {report.packages_total} paket tidak dihitung ke siapa pun, karena tidak ada atau lebih dari satu staf packing yang dikenali saat itu.</p>}
+              </Section>
+
+              <Section title="Barang di nota" description="Barang yang paling sering muncul di nota SLM pada tanggal ini.">
+                {digest.products.length ? (
+                  <Table head={["Barang", "Nota", "Jumlah"]} rows={digest.products.map((p) => [p.name, p.notes, `${p.quantity.toLocaleString("id-ID")} ${p.unit}`])} />
+                ) : <Empty>Belum ada nota pada tanggal ini.</Empty>}
               </Section>
 
               <Section title="Waktu menganggur tim packing" description="Terlihat kamera tetapi hampir tidak bergerak 3 menit atau lebih. Di luar jangkauan kamera tidak dihitung.">

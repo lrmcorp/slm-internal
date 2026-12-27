@@ -17,10 +17,14 @@ export type PeopleReport = {
   from: string;
   to: string;
   admins: { id: number; name: string; served: number; unverified: number; average_seconds: number }[];
-  packing: { id: number; name: string; seen_seconds: number; idle_seconds: number }[];
+  packing: { id: number; name: string; seen_seconds: number; idle_seconds: number; packages?: number; seconds_per_package?: number | null }[];
   packing_unnamed: { seen_seconds: number; idle_seconds: number };
   /** Tidak ada bila server CCTV belum diperbarui. */
   presence?: StaffPresence[];
+  /** Tiga angka ini tidak ada bila server CCTV belum diperbarui. */
+  served_total?: number;
+  packages_total?: number;
+  packages_unassigned?: number;
   storefront_total: number;
   days: { date: string; served: number; storefront: number; has_data: boolean }[];
   has_events: boolean;
@@ -31,6 +35,8 @@ export type PeopleReport = {
     cameras: { id: number; name: string; location: string | null; watched: boolean; storefront_zone: boolean; packing_area: boolean; path_ready: boolean; guard_ready: boolean }[];
   };
 };
+
+export type SalesDigest = { notes: number; products: { name: string; unit: string; notes: number; quantity: number }[] };
 
 export function durationText(seconds: number) {
   if (seconds < 60) return `${Math.round(seconds)} detik`;
@@ -74,12 +80,26 @@ export function setupNotes(report: PeopleReport, now = Date.now()): string[] {
   return notes;
 }
 
-export function dailyReportText(report: PeopleReport) {
-  const parts: string[] = [];
-  if (report.admins.length) parts.push(`Customer dilayani: ${report.admins.map((a) => `${a.name} ${a.served}`).join(", ")}.`);
-  const packing = [...report.packing, { ...report.packing_unnamed }];
+/** Isi notifikasi laporan CCTV, satu baris per hal. sales null bila nota gagal dibaca. */
+export function dailyReportText(report: PeopleReport, sales: SalesDigest | null = null) {
+  const lines: string[] = [];
+  if (!report.has_events) lines.push("CCTV belum mengirim data hari ini. Cek komputer toko dan internetnya.");
+  const served = report.served_total ?? report.admins.reduce((sum, a) => sum + a.served, 0);
+  if (report.has_events) {
+    const names = report.admins.map((a) => `${a.name} ${a.served}`).join(", ");
+    lines.push(names ? `Customer dilayani: ${served} (${names}).` : "Customer dilayani belum terhitung: belum ada admin yang diberi nama.");
+  }
+  if (report.storefront_total) lines.push(`${report.storefront_total} orang melihat toko lebih dari 5 detik.`);
+  if (sales) {
+    const top = sales.products.slice(0, 3).map((p) => p.name).join(", ");
+    lines.push(`Nota: ${sales.notes}.${top ? ` Barang tersering: ${top}.` : ""}`);
+  }
+  if (report.packages_total) {
+    const people = report.packing.filter((p) => p.packages).map((p) => `${p.name} ${p.packages}${p.seconds_per_package ? ` (sekitar ${durationText(p.seconds_per_package)} per paket)` : ""}`);
+    lines.push(`Paket: ${report.packages_total}.${people.length ? ` ${people.join(", ")}.` : ""}`);
+  }
+  const packing = [...report.packing, report.packing_unnamed];
   const seen = packing.reduce((sum, p) => sum + p.seen_seconds, 0);
-  if (seen) parts.push(`Packing menganggur ${durationText(packing.reduce((sum, p) => sum + p.idle_seconds, 0))} dari ${durationText(seen)} terlihat kamera.`);
-  if (report.storefront_total) parts.push(`${report.storefront_total} orang melihat toko lebih dari 5 detik.`);
-  return parts.join(" ") || "Belum ada angka untuk hari ini.";
+  if (seen) lines.push(`Packing menganggur ${durationText(packing.reduce((sum, p) => sum + p.idle_seconds, 0))} dari ${durationText(seen)} terlihat kamera.`);
+  return lines.join("\n");
 }

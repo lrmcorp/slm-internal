@@ -58,6 +58,10 @@ class ShopPhotographer:
         self.last_busy = float("-inf")
         self.outbox: deque = deque(maxlen=30)
 
+    def due(self, camera_id: int, clock: datetime) -> bool:
+        kind = daily_kind(self.hours, clock)
+        return bool(kind) and (clock.date(), kind, camera_id) not in self.done
+
     def look(self, camera_id: int, image, customers: int, now: float, clock: datetime):
         """image: gambar utama, atau None bila belum ada pada giliran ini."""
         self.streak[camera_id] = self.streak.get(camera_id, 0) + 1 if customers >= self.busy_people else 0

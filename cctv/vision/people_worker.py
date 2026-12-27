@@ -32,7 +32,7 @@ from live_video import FFMPEG, with_resolved_host
 from logic import inside
 from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, Whereabouts, vote_identity)
 from person_detector import PersonDetector
-from runtime import redact, via_relay
+from runtime import camera_url, redact, via_relay
 from shop_photo import ShopPhotographer
 
 cv2.setNumThreads(1)
@@ -76,6 +76,11 @@ class CameraFeed(threading.Thread):
     def close(self):
         self.closed.set()
 
+    def peek(self, after: float):
+        """Frame terbaru bila lebih baru dari yang terakhir dilihat, tanpa mengambilnya."""
+        with self._lock:
+            return None if self._frame is None or self.last_frame <= after else self._frame
+
     def take(self):
         with self._lock:
             frame, self._frame = self._frame, None
@@ -104,9 +109,18 @@ class CameraFeed(threading.Thread):
 
 
 class SharpFeed(CameraFeed):
-    """Stream utama, hanya frame kunci supaya ringan: untuk wajah dan orang yang jauh."""
+    """Hanya frame kunci supaya ringan: stream utama untuk wajah, stream kecil untuk kamera yang sedang sepi."""
 
     process = None
+    # Jarak antar frame kunci yang sebenarnya, mengikuti setelan DVR.
+    period = 2.0
+
+    def fresh(self, now: float) -> bool:
+        """Frame lama tidak dipakai: orangnya sudah berpindah dari tempat di gambar itu."""
+        return self._frame is not None and now - self.last_frame <= 0.5
+
+    def almost(self, now: float) -> bool:
+        return abs(now - self.last_frame - self.period) < 0.5
 
     def run(self):
         delay = 5.0
@@ -127,7 +141,10 @@ class SharpFeed(CameraFeed):
                         break
                     with self._lock:
                         self._frame = frame
-                    self.last_frame, delay = time.monotonic(), 5.0
+                    now = time.monotonic()
+                    if now - self.last_frame < 15:
+                        self.period = now - self.last_frame
+                    self.last_frame, delay = now, 5.0
             finally:
                 self.process.kill()
                 self.process.stdout.close()
@@ -150,6 +167,8 @@ def small_stream(url: str) -> str | None:
 class CpuBudget:
     """Memperjarang pemeriksaan bila CPU server lebih lambat dari perkiraan, supaya beban tetap di sekitar batas."""
 
+    LONGEST = 8.0
+
     def __init__(self, share: float, now: float, used: float):
         self.share, self.checked, self.used, self.stretch = share, now, used, 1.0
 
@@ -158,17 +177,33 @@ class CpuBudget:
             return
         load = (used - self.used) / (now - self.checked)
         self.checked, self.used = now, used
-        wanted = self.stretch * (1.15 if load > self.share else 0.9 if load < 0.8 * self.share else 1)
-        self.stretch = min(2.0, max(1.0, wanted))
+        ratio = load / self.share
+        self.stretch = min(self.LONGEST, max(1.0, self.stretch * (min(1.5, ratio) if ratio > 1 else max(0.8, ratio + 0.1) if ratio < 0.85 else 1)))
+
+
+def child_seconds(process) -> float:
+    """Waktu CPU proses ffmpeg yang masih berjalan."""
+    try:
+        with open(f"/proc/{process.pid}/stat") as stat:
+            fields = stat.read().rsplit(")", 1)[1].split()
+        return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    except (OSError, IndexError, AttributeError):
+        return 0.0
 
 
 def clothing_look(frame, box) -> np.ndarray | None:
-    """Sebaran warna pakaian di tengah badan: 12 warna dan 4 tingkat terang untuk hitam, abu, dan putih."""
+    """Warna kepala, baju, dan celana. Dipisah supaya staf berseragam sama tetap bisa dibedakan dari kerudung atau celananya."""
+    parts = [colours_in(frame, box, *part) for part in ((0.02, 0.15), (0.22, 0.5), (0.55, 0.85))]
+    return None if any(p is None for p in parts) else np.concatenate([w * p for w, p in zip((0.25, 0.45, 0.3), parts)])
+
+
+def colours_in(frame, box, top: float, bottom: float) -> np.ndarray | None:
+    """Sebaran 12 warna dan 4 tingkat terang untuk hitam, abu, dan putih."""
     height, width = frame.shape[:2]
-    x1, y1, x2, y2 = box
+    x1, y1, x2, y2 = (min(1.0, max(0.0, v)) for v in box)
     side, tall = (x2 - x1) * 0.25, y2 - y1
-    crop = frame[int((y1 + tall * 0.25) * height):int((y1 + tall * 0.6) * height), int((x1 + side) * width):int((x2 - side) * width)]
-    if crop.shape[0] < 4 or crop.shape[1] < 4:
+    crop = frame[int((y1 + tall * top) * height):int((y1 + tall * bottom) * height), int((x1 + side) * width):int((x2 - side) * width)]
+    if crop.shape[0] < 3 or crop.shape[1] < 3:
         return None
     hue, saturation, value = cv2.split(cv2.cvtColor(cv2.resize(crop, (16, 24), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2HSV))
     vivid = (saturation > 50) & (value > 40)
@@ -182,6 +217,16 @@ def clothing_look(frame, box) -> np.ndarray | None:
     return both / both.sum()
 
 
+# Jeda antar gambar untuk mengikuti gerak orang di stream kecil.
+FOLLOW_SECONDS = 0.2
+# Titik di kepala dan badan, dalam bagian lebar dan tinggi kotak orang.
+BODY_POINTS = np.float32([(x, y) for x in (0.3, 0.43, 0.57, 0.7) for y in (0.1, 0.22, 0.34, 0.46, 0.58)])
+
+
+def tiny(gray):
+    return cv2.GaussianBlur(cv2.resize(gray, (88, 72), interpolation=cv2.INTER_AREA), (3, 3), 0)
+
+
 class CameraState:
     def __init__(self, camera_id: int, served: RecentKeys | None = None, looked: RecentKeys | None = None):
         self.id = camera_id
@@ -193,6 +238,62 @@ class CameraState:
         self.last_detect = self.last_turn = float("-inf")
         self.visible: list = []
         self.crops: dict[str, tuple] = {}
+        self.glance_image, self.last_glance = None, float("-inf")
+        # Riwayat sekitar 3 detik: gambar mini dan pergeseran tiap orang saat itu.
+        self.past: deque = deque(maxlen=15)
+        self.people_at = self.close_at = self.sharp_at = float("-inf")
+
+    def follow(self, frame, now: float):
+        """Geser kotak orang mengikuti gerak gambar di antara dua deteksi, supaya yang berpapasan tidak tertukar."""
+        tracks = [t for t in self.tracker.tracks if now - t.last_seen <= 4]
+        gray = cv2.cvtColor(cv2.resize(frame, (352, 288), interpolation=cv2.INTER_AREA) if frame.shape[1] > 360 else frame, cv2.COLOR_BGR2GRAY)
+        previous, elapsed = self.glance_image, now - self.last_glance
+        self.glance_image, self.last_glance = gray, now
+        if previous is None or not tracks or not 0 < elapsed <= 1:
+            self.past.clear()
+            return
+        height, width = gray.shape
+        boxes = np.float32([t.box for t in tracks])
+        corner, size = boxes[:, None, :2], boxes[:, None, 2:] - boxes[:, None, :2]
+        points = corner + BODY_POINTS[None] * size
+        # Titik yang tertutup orang di depan akan ikut bergerak bersama orang itu.
+        covered = ((points[:, :, None] >= boxes[None, None, :, :2]) & (points[:, :, None] <= boxes[None, None, :, 2:])).all(-1)
+        covered &= (boxes[None, :, 3] > boxes[:, None, 3])[:, None]
+        usable = ~covered.any(-1) & (points >= 0).all(-1) & (points < 1).all(-1)
+        moves, valid = np.zeros_like(points), usable.copy()
+        if usable.any():
+            start = (points[usable] * (width, height)).astype(np.float32).reshape(-1, 1, 2)
+            end, ok, _ = cv2.calcOpticalFlowPyrLK(previous, gray, start, None, winSize=(15, 15), maxLevel=3)
+            back, again, _ = cv2.calcOpticalFlowPyrLK(gray, previous, end, None, winSize=(15, 15), maxLevel=3)
+            moves[usable] = (end - start).reshape(-1, 2) / (width, height)
+            valid[usable] = (ok.ravel() == 1) & (again.ravel() == 1) & (np.abs(back - start).max(axis=(1, 2)) < 1.5)
+        for track, own, good in zip(tracks, moves, valid):
+            if good.sum() >= 6:
+                dx, dy = (float(v) for v in np.median(own[good], axis=0))
+                track.speed = tuple(0.5 * old + 0.5 * new / elapsed for old, new in zip(track.speed, (dx, dy)))
+            else:
+                dx, dy = track.speed[0] * elapsed, track.speed[1] * elapsed
+            track.shift(dx, dy)
+        self.tracker.mix()
+        self.past.append((tiny(gray), {t.id: t.moved for t in self.tracker.tracks}))
+
+    def moves_since(self, sharp, now: float) -> dict[str, tuple[float, float]]:
+        """Pergeseran tiap orang sejak gambar tajam diambil. Stream utama bisa tiba lebih lambat dari stream kecil."""
+        if not self.past or now - self.last_glance > 1:
+            return {}
+        image = tiny(cv2.cvtColor(sharp, cv2.COLOR_BGR2GRAY))
+        then = min(self.past, key=lambda old: float(cv2.absdiff(old[0], image).mean()))[1]
+        return {t.id: (t.moved[0] - then[t.id][0], t.moved[1] - then[t.id][1]) for t in self.tracker.tracks if t.id in then}
+
+    def notice(self, now: float):
+        """Kapan terakhir ada orang, dan kapan staf bernama terakhir bersama orang lain."""
+        if self.visible:
+            self.people_at = now
+        if len(self.visible) > 1 and any(t.names for t in self.tracker.tracks) or self.storefront.pending():
+            self.close_at = now
+
+    def hurry(self) -> bool:
+        return self.storefront.pending() or self.service.pending() or self.tracker.crossing()
 
     def moved(self, frame) -> bool:
         thumb = cv2.GaussianBlur(cv2.cvtColor(cv2.resize(frame, (160, 90), interpolation=cv2.INTER_AREA),
@@ -244,6 +345,11 @@ class PeopleWorker:
         self.cameras: dict[int, CameraState] = {}
         self.feeds: dict[int, CameraFeed] = {}
         self.sharp: dict[int, SharpFeed] = {}
+        self.close: dict[int, CameraFeed] = {}
+        self.sources: dict[int, tuple] = {}
+        # Stream utama memakai internet toko, jadi yang terbuka bersamaan dibatasi dan digilir.
+        self.max_sharp = int(number("CCTV_PEOPLE_MAX_MAIN_STREAMS", 6, 1, 32))
+        self.opened: dict[int, float] = {}
         self.staff_roles: dict[int, str | None] = {}
         self.last_seen: list[tuple] = []
         self.outbox: deque = deque(maxlen=2000)
@@ -252,13 +358,18 @@ class PeopleWorker:
 
     def is_staff(self, track) -> bool:
         """Staf bernama, calon staf, atau orang yang sudah lama di toko (rekan yang belum diberi nama)."""
-        return track.staff_id is not None or self.gallery.long_stay(track.face_key, self.colleague_seconds)
+        return bool(track.names) or self.gallery.long_stay(track.face_key, self.colleague_seconds)
 
     def process(self, state: CameraState, frame, now: float, sharp=None, faces: bool = True):
         """frame: gambar untuk gerakan. sharp: frame kunci stream utama bila ada, untuk deteksi dan wajah."""
         moving = state.moved(frame)
-        if not moving and not state.tracker.tracks and now - state.last_detect < 10:
+        if not moving and not state.tracker.tracks and now - state.last_detect < 60:
             return
+        # Deteksi dan wajah dibaca di posisi saat gambar tajam diambil, lalu posisinya digeser ke saat ini.
+        since = state.moves_since(sharp, now) if sharp is not None else {}
+        for track in state.tracker.tracks:
+            dx, dy = since.get(track.id, (0, 0))
+            track.shift(-dx, -dy)
         if not moving and state.visible and now - state.last_detect < 5:
             # Gambar tidak berubah, jadi orang yang sama masih di tempatnya.
             visible = state.visible
@@ -271,6 +382,9 @@ class PeopleWorker:
             visible = state.visible = state.tracker.update(people, now)
         if faces or sharp is not None:
             self.identify(state, frame if sharp is None else sharp, visible, now)
+        for track in state.tracker.tracks:
+            dx, dy = since.get(track.id, (0, 0))
+            track.shift(dx, dy)
         alive = {t.id for t in state.tracker.tracks}
         state.storefront.forget(alive)
         state.crops = {k: v for k, v in state.crops.items() if k in alive}
@@ -296,7 +410,7 @@ class PeopleWorker:
             return
         # Paling banyak dua wajah per frame; yang belum dikenal didahulukan.
         due = [t for t in visible if now - t.last_face_try >= self.face_pause(t)]
-        for track in sorted(due, key=lambda t: (t.staff_id is not None, t.last_face_try))[:2]:
+        for track in sorted(due, key=lambda t: (not t.maybe, t.staff_id is not None, t.last_face_try))[:2]:
             track.last_face_try = now
             found = self.faces.read(frame, track.box)
             if found is None:
@@ -304,11 +418,15 @@ class PeopleWorker:
             embedding, photo, width = found
             staff_id = self.gallery.match_staff(embedding)
             if staff_id is not None:
-                vote_identity(track, staff_id)
+                vote_identity(state.tracker, track, staff_id)
                 continue
             if track.staff_id is not None:
                 continue
             track.face_checked = True
+            track.denied += 1
+            if track.maybe and track.denied >= 2:
+                # Satu kali tidak cocok bisa karena wajah staf sedang menoleh.
+                track.maybe, track.votes = set(), {}
             ok, jpeg = cv2.imencode(".jpg", photo, [cv2.IMWRITE_JPEG_QUALITY, 88]) if photo.size else (False, None)
             track.face_key = self.gallery.remember(embedding, now, jpeg.tobytes() if ok else None, width).key
 
@@ -404,49 +522,102 @@ class PeopleWorker:
             for track in state.tracker.tracks:
                 if track.staff_id is not None and track.staff_id not in self.staff_roles:
                     track.staff_id, track.votes = None, {}
+                track.maybe &= self.staff_roles.keys()
         wanted = {}
         for camera in data["cameras"]:
-            url = os.getenv(camera["stream_env_key"], "")
+            url = camera_url(camera["stream_env_key"])
             if url:
                 small = small_stream(url)
                 wanted[int(camera["id"])] = via_relay(url), via_relay(small) if small else None
                 state = self.cameras.setdefault(int(camera["id"]), CameraState(int(camera["id"]), self.served, self.looked))
                 state.zones = camera["zones"] or []
+        self.sources = wanted
         for camera_id, (source, small) in wanted.items():
-            feed = self.feeds.get(camera_id)
-            if feed is None or not feed.is_alive():
-                self.feeds[camera_id] = CameraFeed(camera_id, small or source, min(1.0, self.interval) * 0.9, self.stop)
-                self.feeds[camera_id].start()
-            if small and (camera_id not in self.sharp or not self.sharp[camera_id].is_alive()):
-                self.sharp[camera_id] = SharpFeed(camera_id, source, self.interval, self.stop)
-                self.sharp[camera_id].start()
+            self.keep(self.feeds, camera_id, True, lambda: SharpFeed(camera_id, small, self.interval, self.stop) if small
+                      else CameraFeed(camera_id, source, min(1.0, self.interval) * 0.9, self.stop))
+
+    @staticmethod
+    def keep(feeds: dict, camera_id: int, wanted: bool, make):
+        feed = feeds.get(camera_id)
+        if wanted and (feed is None or not feed.is_alive()):
+            feeds[camera_id] = make()
+            feeds[camera_id].start()
+        elif not wanted and feed is not None:
+            feeds.pop(camera_id).close()
+
+    def tune(self, now: float, clock: datetime):
+        """Buka stream yang berat hanya di kamera yang memerlukannya."""
+        needy = []
+        for camera_id, (source, small) in self.sources.items():
+            if not small or camera_id not in self.feeds:
+                continue
+            state = self.cameras[camera_id]
+            self.keep(self.close, camera_id, now - state.close_at < 20,
+                      lambda: CameraFeed(camera_id, small, FOLLOW_SECONDS * 0.9, self.stop))
+            broken = -1e9 < self.feeds[camera_id].last_frame < now - 15
+            if now - state.people_at < 30 or broken or self.photos.due(camera_id, clock):
+                needy.append(camera_id)
+        for camera_id in [c for c in self.sharp if c not in needy]:
+            self.sharp.pop(camera_id).close()
+            self.opened.pop(camera_id, None)
+        waiting = [c for c in needy if c not in self.sharp]
+        oldest = sorted((c for c in self.sharp if now - self.opened.get(c, now) > 60), key=lambda c: self.opened[c])
+        for camera_id in oldest[:max(0, len(self.sharp) + len(waiting) - self.max_sharp)]:
+            self.sharp.pop(camera_id).close()
+            self.opened.pop(camera_id, None)
+        for camera_id in sorted(waiting, key=lambda c: self.cameras[c].sharp_at)[:max(0, self.max_sharp - len(self.sharp))]:
+            source = self.sources[camera_id][0]
+            self.keep(self.sharp, camera_id, True, lambda: SharpFeed(camera_id, source, self.interval, self.stop))
+            self.opened[camera_id] = self.cameras[camera_id].sharp_at = now
+        for camera_id in list(self.sharp):
+            source = self.sources[camera_id][0]
+            self.keep(self.sharp, camera_id, True, lambda: SharpFeed(camera_id, source, self.interval, self.stop))
+
+    def cpu_seconds(self) -> float:
+        """CPU program ini bersama proses ffmpeg-nya."""
+        ended = os.times()
+        running = [f.process for f in [*self.feeds.values(), *self.sharp.values()] if getattr(f, "process", None)]
+        return time.process_time() + ended.children_user + ended.children_system + sum(child_seconds(p) for p in running)
 
     def close_feeds(self, now: float):
-        for feed in [*self.feeds.values(), *self.sharp.values()]:
-            feed.close()
-        self.feeds.clear()
-        self.sharp.clear()
+        for feeds in (self.feeds, self.sharp, self.close):
+            for feed in feeds.values():
+                feed.close()
+            feeds.clear()
+        self.opened.clear()
         for state in self.cameras.values():
             self.queue(state.id, state.service.flush(now, self.is_staff), now)
             state.tracker.tracks.clear()
             state.visible = []
 
+    def follow(self, camera_id: int):
+        """Hanya untuk kamera tempat staf bernama berada di dekat orang lain."""
+        feed, state = self.close[camera_id], self.cameras[camera_id]
+        frame = feed.peek(state.last_glance)
+        if frame is not None:
+            state.follow(frame, feed.last_frame)
+
     def next_frames(self, camera_id: int, now: float) -> tuple | None:
         """(frame, sharp, wajah boleh dibaca) bila giliran kamera ini, atau None."""
         state, feed, sharp = self.cameras[camera_id], self.feeds[camera_id], self.sharp.get(camera_id)
+        near = self.close.get(camera_id)
+        if near and now - near.last_frame < 1:
+            feed = near
         # Batas 5 dan 15 detik perlu dicek lebih rapat selama ada orang yang belum terhitung.
-        if state.storefront.pending() or state.service.pending():
-            wait = min(1.0, self.interval) * min(1.5, self.budget.stretch)
+        if state.hurry():
+            wait = min(1.0, self.interval) * self.budget.stretch ** 0.5
         else:
             wait = self.interval * self.budget.stretch
-        if now - state.last_turn < wait:
+        elapsed, fresh = now - state.last_turn, sharp is not None and sharp.fresh(now)
+        # Giliran mengikuti kedatangan gambar tajam, supaya wajah dan posisi berasal dari saat yang sama.
+        if elapsed < (0.45 * wait if fresh else wait) or (sharp and not fresh and elapsed < wait + 1 and sharp.almost(now)):
             return None
         frame = feed.take()
         if frame is None:
             # Stream kecil putus: frame kunci stream utama tetap dipakai.
             frame = sharp.take() if sharp and now - feed.last_frame > 15 else None
             return None if frame is None else (frame, None, True)
-        return frame, sharp.take() if sharp else None, sharp is None
+        return frame, sharp.take() if fresh else None, not self.sources.get(camera_id, (None, None))[1]
 
     def run(self):
         last_sync = last_idle = float("-inf")
@@ -473,8 +644,11 @@ class PeopleWorker:
                 self.last_seen = self.whereabouts.latest()
                 self.pending, last_sync = self.network.submit(self.sync, active), now
             worked = False
-            self.budget.update(now, time.process_time())
-            for camera_id in list(self.feeds):
+            self.budget.update(now, self.cpu_seconds())
+            self.tune(now, datetime.now(WIB))
+            for camera_id in sorted(self.feeds, key=lambda c: self.cameras[c].last_turn):
+                for near in self.close:
+                    self.follow(near)
                 now = time.monotonic()
                 frames = self.next_frames(camera_id, now)
                 if frames is None:
@@ -485,11 +659,12 @@ class PeopleWorker:
                 try:
                     state = self.cameras[camera_id]
                     self.process(state, frame, now, sharp, faces)
+                    state.notice(now)
                     customers = sum(not self.is_staff(t) for t in state.visible)
                     self.photos.look(camera_id, frame if faces else sharp, customers, now, datetime.now(WIB))
                 except Exception as exc:  # satu frame rusak tidak boleh mematikan pekerja dan menghapus wajah di RAM
                     LOG.warning("Frame kamera %d dilewati: %s", camera_id, type(exc).__name__)
-            self.stop.wait(0.05 if worked else 0.2 if active else 5)
+            self.stop.wait(0.05 if worked or self.close else 0.2 if active else 5)
         now = time.monotonic()
         self.close_feeds(now)
         self.collect_idle(now)

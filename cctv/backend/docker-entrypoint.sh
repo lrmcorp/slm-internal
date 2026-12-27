@@ -26,6 +26,7 @@ if [ "$1" = "php" ] && [ "$2" = "artisan" ] && [ "$3" = "serve" ]; then
     App\Models\Camera::firstOrCreate(["id" => 1], ["name" => "Camera 14", "location" => "Meja Packing", "stream_env_key" => "CCTV_CAMERA_14_URL"]);
     App\Models\Camera::firstOrCreate(["id" => 2], ["name" => "Camera 13", "location" => "Area Dus & Lorong", "stream_env_key" => "CCTV_CAMERA_13_URL"]);
     App\Models\Camera::firstOrCreate(["id" => 3], ["name" => "Camera 12", "location" => "Pintu / Toko Depan", "stream_env_key" => "CCTV_CAMERA_12_URL"]);
+    App\Models\Camera::registerExtraChannels();
     if (env("CCTV_ADMIN_EMAIL") && strlen((string) env("CCTV_ADMIN_PASSWORD")) >= 12 && !App\Models\User::where("email", env("CCTV_ADMIN_EMAIL"))->exists()) {
         App\Models\User::create([
             "name" => "Administrator Toko",

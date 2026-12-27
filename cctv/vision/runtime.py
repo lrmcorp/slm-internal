@@ -21,6 +21,27 @@ def redact(text) -> str:
 _DVR_CHANNEL = re.compile(r"/Streaming/Channels/([0-9]+)(?:[?].*)?$")
 
 
+def channel_list(value: str | None) -> list[int]:
+    """"1-16" atau "1,2,5-8" menjadi nomor kanal DVR."""
+    found = set()
+    for part in (value or "").replace(" ", "").split(","):
+        match = re.fullmatch(r"(\d{1,2})(?:-(\d{1,2}))?", part)
+        if match:
+            found.update(range(int(match[1]), int(match[2] or match[1]) + 1))
+    return sorted(n for n in found if 1 <= n <= 32)
+
+
+def camera_url(key: str) -> str:
+    """Alamat kamera. Kanal di CCTV_CHANNELS tanpa alamat sendiri memakai DVR yang sama dengan kamera lain."""
+    url = os.getenv(key, "")
+    match = re.fullmatch(r"CCTV_CAMERA_(\d+)_URL", key or "")
+    if url or not match or int(match[1]) not in channel_list(os.getenv("CCTV_CHANNELS")):
+        return url
+    known = (v for k, v in sorted(os.environ.items()) if re.fullmatch(r"CCTV_CAMERA_\d+_URL", k) and v.startswith("rtsp") and _DVR_CHANNEL.search(v))
+    template = next(known, "")
+    return re.sub(r"(/Streaming/Channels/)\d+(0[1-9])", rf"\g<1>{match[1]}\g<2>", template)
+
+
 def via_relay(url: str) -> str:
     """Alamat yang sama lewat relay go2rtc di stack (CCTV_RTSP_RELAY, mis. rtsp://go2rtc:8554).
 

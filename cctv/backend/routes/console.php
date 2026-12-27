@@ -146,17 +146,22 @@ Artisan::command('cctv:sync-matched-labels', function () {
     return 0;
 })->purpose('Ulangi pengiriman catatan label yang sudah cocok ke SLM');
 
-Artisan::command('cctv:people-daily', function (\App\Services\PeopleReport $report) {
+Artisan::command('cctv:people-daily {--slot= : Jam laporan sementara, misalnya 11.00}', function (\App\Services\PeopleReport $report) {
     $today = \Carbon\CarbonImmutable::now('Asia/Jakarta');
+    $slot = $this->option('slot');
     $data = $report->build($today, $today);
-    if ($data['has_events']) {
+    // Laporan siang tetap dikirim tanpa data supaya kamera yang mati ketahuan; MKR melewatinya kalau toko memang tutup.
+    if ($data['has_events'] || $slot) {
         \App\Jobs\SendSlmWebhookNotification::dispatch([
-            'event_id' => 'cctv_people_'.$today->toDateString(), 'event_type' => 'people_daily_report', 'severity' => 'info',
-            'title' => 'Laporan CCTV hari ini', 'occurred_at' => now()->toIso8601String(), 'data' => $data,
+            'event_id' => 'cctv_people_'.$today->toDateString().($slot ? '_'.$slot : ''), 'event_type' => 'people_daily_report', 'severity' => 'info',
+            'title' => $slot ? "Laporan CCTV jam {$slot}" : 'Laporan CCTV hari ini', 'occurred_at' => now()->toIso8601String(), 'data' => $data,
         ])->onQueue('alerts');
     }
     return 0;
 })->purpose('Kirim ringkasan customer dilayani, waktu menganggur, dan pengunjung depan toko ke Owner di MKR');
+foreach (['11:00', '15:00'] as $time) {
+    Schedule::command('cctv:people-daily', ['--slot' => str_replace(':', '.', $time)])->timezone('Asia/Jakarta')->dailyAt($time)->withoutOverlapping();
+}
 Schedule::command('cctv:people-daily')->timezone('Asia/Jakarta')->dailyAt('19:10')->withoutOverlapping();
 
 Schedule::command('cctv:check-health')->everyMinute()->withoutOverlapping();
