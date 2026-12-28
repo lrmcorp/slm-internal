@@ -28,6 +28,9 @@ RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-pr
 
 COPY . ./
 RUN rm -f bootstrap/cache/*.php && composer dump-autoload --optimize --no-dev
+# /app/database dipasang sebagai volume (berisi database.sqlite), sehingga folder migrasi bawaan image tertutup.
+# Salinan ini disalin ulang ke volume setiap container web menyala, supaya migrasi baru ikut berjalan.
+RUN cp -a database/migrations /opt/cctv-migrations
 
 RUN mkdir -p /app/database /app/storage /app/bootstrap/cache && \
     chmod -R 777 /app/database /app/storage /app/bootstrap/cache && \
