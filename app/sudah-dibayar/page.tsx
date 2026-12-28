@@ -2,8 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getCurrentUser } from "@/lib/auth/session";
-import { can } from "@/lib/auth/roles";
-import { formatJakartaDateTime } from "@/lib/date/jakarta";
+import { can, hasRole } from "@/lib/auth/roles";
+import { formatCurrency } from "@/lib/currency";
 import { listPaid, rematchOpen, type PaidRow } from "@/lib/bankNotifications/store";
 import { ConfirmPaidButton } from "@/components/bankNotifications/BankNotificationActions";
 
@@ -20,19 +20,31 @@ function dayLabel(key: string) {
   return DAY.format(new Date(`${key}T00:00:00Z`));
 }
 
-function DoStatus({ row }: { row: PaidRow }) {
-  if (!row.deliveryOrderId) return null;
-  if (row.doStatus === "selesai") return <span className="text-xs text-slate-600">DO selesai</span>;
-  if (row.packingStatus === "sudah") return <span className="text-xs text-slate-600">Sudah packing</span>;
-  return <span className="text-xs text-slate-600">Belum packing</span>;
+type CustomerRow = { key: string; customerName: string; notas: PaidRow[]; lastAt: string; confirmedByName: string | null; open: PaidRow[] };
+
+/** Satu customer = satu baris per hari, seperti di Riwayat Penjualan. */
+function groupByCustomer(list: PaidRow[]): CustomerRow[] {
+  const map = new Map<string, CustomerRow>();
+  for (const row of list) {
+    const key = row.customerName.trim().toLowerCase();
+    const g = map.get(key) ?? { key, customerName: row.customerName, notas: [], lastAt: row.verifiedAt, confirmedByName: null, open: [] };
+    g.notas.push(row);
+    if (row.verifiedAt > g.lastAt) g.lastAt = row.verifiedAt;
+    if (row.confirmedAt) g.confirmedByName = row.confirmedByName; else g.open.push(row);
+    map.set(key, g);
+  }
+  return Array.from(map.values());
 }
 
-/** Nota yang transfernya sudah masuk ke rekening (terverifikasi dari notifikasi bank). Tanpa nominal. */
+const TIME = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+
+/** Nota yang transfernya sudah masuk ke rekening (terverifikasi dari notifikasi bank), dengan nominal uang masuk per customer (atas permintaan pemilik). */
 export default async function SudahDibayarPage({ searchParams }: Props) {
   const user = await getCurrentUser();
   if (user.id === "unauthenticated") redirect("/login");
   if (!can(user, "do.view")) redirect("/no-access");
   const all = (await searchParams).tab === "semua";
+  const canConfirm = hasRole(user, "ADMIN") || user.role === "OWNER";
   await rematchOpen().catch(() => undefined);
   const rows = await listPaid(!all);
   const days = Array.from(new Set(rows.map((r) => r.dayKey)));
@@ -42,7 +54,7 @@ export default async function SudahDibayarPage({ searchParams }: Props) {
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
         <header>
           <h1 className="text-2xl font-bold text-slate-900">Sudah Dibayar</h1>
-          <p className="mt-1 text-sm text-slate-700">Nota yang transfernya sudah masuk ke rekening dan terverifikasi. Tekan Konfirmasi setelah dicek, nota hilang dari daftar.</p>
+          <p className="mt-1 text-sm text-slate-700">Transfer customer yang sudah masuk ke rekening dan terverifikasi. {canConfirm ? "Tekan Konfirmasi setelah dicek, nota hilang dari daftar." : "Admin mengonfirmasi nota setelah dicek."}</p>
         </header>
 
         <nav aria-label="Tampilan" className="flex gap-2">
@@ -67,18 +79,19 @@ export default async function SudahDibayarPage({ searchParams }: Props) {
           const list = rows.filter((r) => r.dayKey === day);
           return (
             <section key={day} aria-labelledby={`hari-${day}`} className="space-y-2">
-              <h2 id={`hari-${day}`} className="text-sm font-bold text-slate-900">{dayLabel(day)} <span className="font-normal text-slate-600">· {list.length} nota</span></h2>
+              <h2 id={`hari-${day}`} className="text-sm font-bold text-slate-900">{dayLabel(day)} <span className="font-normal text-slate-600">· {groupByCustomer(list).length} customer, {list.length} nota</span></h2>
               <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
-                {list.map((row) => (
-                  <li key={row.saleId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4">
-                    <div className="min-w-0">
-                      <p className="truncate font-semibold text-slate-900">{row.customerName}</p>
-                      <p className="text-xs text-slate-600">{row.transactionNumber ?? "Nota"} · uang masuk {formatJakartaDateTime(row.verifiedAt)}</p>
-                      <p className="mt-0.5 flex flex-wrap gap-x-3"><DoStatus row={row} />{row.deliveryOrderId && <Link href={`/delivery-orders/${row.deliveryOrderId}`} className="text-xs font-semibold text-brand-800 underline">Buka DO</Link>}</p>
+                {groupByCustomer(list).map((g) => (
+                  <li key={g.key} className="flex items-center gap-3 px-4 py-2.5">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-slate-900">{g.customerName}</p>
+                      <p className="truncate text-xs text-slate-600">
+                        {canConfirm && <><span className="font-semibold text-emerald-800">{formatCurrency(g.notas.reduce((sum, n) => sum + n.amount, 0))}</span> · </>}uang masuk {TIME.format(new Date(g.lastAt))}
+                      </p>
                     </div>
-                    {row.confirmedAt
-                      ? <span className="text-xs text-slate-600">Dikonfirmasi {row.confirmedByName ?? ""}</span>
-                      : <ConfirmPaidButton saleId={row.saleId} />}
+                    {!g.open.length
+                      ? <span className="shrink-0 text-xs text-slate-600">Dikonfirmasi {g.confirmedByName ?? ""}</span>
+                      : canConfirm ? <ConfirmPaidButton saleIds={g.open.map((n) => n.saleId)} /> : <span className="shrink-0 text-xs text-slate-600">Menunggu Admin</span>}
                   </li>
                 ))}
               </ul>

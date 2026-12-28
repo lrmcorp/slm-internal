@@ -258,7 +258,7 @@ export async function bankMatchForSale(saleId: string) {
   return row ? { appLabel: bankAppLabel(row.packageName), postedAt: row.postedAt.toISOString(), amount: num(row.amount), matchedByName: row.matchedByName } : null;
 }
 
-// ---------- Sudah dibayar (Admin & packing, tanpa nominal) ----------
+// ---------- Sudah dibayar (Admin & packing) ----------
 
 /** Nota yang transfernya sudah cocok dengan uang masuk bank. */
 export async function verifiedSaleIds(saleIds: string[]): Promise<Set<string>> {
@@ -275,6 +275,8 @@ export type PaidRow = {
   customerName: string;
   verifiedAt: string;
   dayKey: string;
+  /** Nominal uang masuk dari notifikasi bank. */
+  amount: number;
   confirmedAt: string | null;
   confirmedByName: string | null;
   deliveryOrderId: string | null;
@@ -291,10 +293,10 @@ async function verifiedRecent(onlyUnconfirmed: boolean) {
     },
     orderBy: { matchedAt: "desc" },
     take: 500,
-    select: { salesRecordId: true, matchedAt: true, postedAt: true, confirmedAt: true, confirmedByName: true },
+    select: { salesRecordId: true, matchedAt: true, postedAt: true, amount: true, confirmedAt: true, confirmedByName: true },
   });
-  const byId = new Map<string, { at: Date; confirmedAt: Date | null; confirmedByName: string | null }>();
-  for (const r of rows) if (!byId.has(r.salesRecordId!)) byId.set(r.salesRecordId!, { at: r.matchedAt ?? r.postedAt, confirmedAt: r.confirmedAt, confirmedByName: r.confirmedByName });
+  const byId = new Map<string, { at: Date; amount: number; confirmedAt: Date | null; confirmedByName: string | null }>();
+  for (const r of rows) if (!byId.has(r.salesRecordId!)) byId.set(r.salesRecordId!, { at: r.matchedAt ?? r.postedAt, amount: num(r.amount), confirmedAt: r.confirmedAt, confirmedByName: r.confirmedByName });
   return byId;
 }
 
@@ -317,6 +319,7 @@ export async function listPaid(onlyUnconfirmed: boolean): Promise<PaidRow[]> {
         customerName: sale.customerName,
         verifiedAt: v.at.toISOString(),
         dayKey: new Date(v.at.getTime() + 7 * 3600_000).toISOString().slice(0, 10),
+        amount: v.amount,
         confirmedAt: v.confirmedAt?.toISOString() ?? null,
         confirmedByName: v.confirmedByName,
         deliveryOrderId: sale.deliveryOrder?.id ?? null,
@@ -334,10 +337,10 @@ export async function countPaidUnconfirmed() {
   return prisma.salesRecord.count({ where: { id: { in: Array.from(verified.keys()) }, ...liveSale } });
 }
 
-/** Admin menekan Konfirmasi: nota hilang dari daftar Sudah Dibayar. */
-export async function confirmPaid(saleId: string, actor: Actor) {
+/** Admin menekan Konfirmasi (satu customer bisa beberapa nota): nota hilang dari daftar Sudah Dibayar. */
+export async function confirmPaid(saleIds: string[], actor: Actor) {
   const result = await prisma.bankNotification.updateMany({
-    where: { salesRecordId: saleId, status: "cocok", confirmedAt: null },
+    where: { salesRecordId: { in: saleIds }, status: "cocok", confirmedAt: null },
     data: { confirmedAt: new Date(), confirmedByName: actor.name },
   });
   if (!result.count) throw new BankNotificationError("Nota ini tidak ada di daftar Sudah Dibayar atau sudah dikonfirmasi.", 404);

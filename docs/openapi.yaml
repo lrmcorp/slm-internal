@@ -1171,7 +1171,7 @@ paths:
       summary: "Aplikasi Android SLM: kirim satu notifikasi aplikasi bank. Header Authorization Bearer <token HP>. Body {packageName,title,text,postedAt(ms)}. Hanya uang masuk bernominal yang disimpan; OTP/PIN ditolak."
   /api/bank-notifications/confirm-paid:
     post:
-      summary: "Admin/packing: konfirmasi nota di menu Sudah Dibayar supaya hilang dari daftar. Body {saleId}."
+      summary: "Hanya Admin (dan Owner): konfirmasi nota di menu Sudah Dibayar supaya hilang dari daftar. Body {saleIds} (semua nota satu customer)."
   /api/bank-notifications/self-link:
     post:
       summary: "Akun HP Notifikasi Bank (atau Owner): hubungkan HP yang sedang dipakai. Mengembalikan token kirim-saja sekali."
