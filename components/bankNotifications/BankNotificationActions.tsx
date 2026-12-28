@@ -88,7 +88,7 @@ type AndroidBridge = {
 };
 
 /** Hanya tampil di aplikasi Android SLM 2.5 ke atas: hubungkan HP ini dan buka izin akses notifikasi. */
-export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", askName = true }: { endpoint?: string; askName?: boolean } = {}) {
+export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", askName = true, onReadyChange }: { endpoint?: string; askName?: boolean; onReadyChange?: (ready: boolean) => void } = {}) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState("HP Owner");
   const [done, setDone] = useState<string | null>(null);
@@ -103,6 +103,8 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
     document.addEventListener("visibilitychange", read);
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
   }, []);
+  const ready = Boolean(bridge && status.linked && status.access);
+  useEffect(() => { onReadyChange?.(ready); }, [ready, onReadyChange]);
   if (!bridge?.setBankToken) {
     return <p className="text-sm text-slate-700">Buka halaman ini dari <strong>aplikasi Android SLM versi 2.5</strong> di HP yang menerima notifikasi myBCA, lalu tekan Hubungkan HP ini. Disarankan login di HP itu dengan akun khusus <strong>HP Notifikasi Bank</strong>, bukan akun Owner.</p>;
   }
@@ -133,5 +135,33 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
       ) : done && <p role="status" className="text-sm text-emerald-800">{done}</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </div>
+  );
+}
+
+/**
+ * Isi halaman /hp-bank. Begitu HP terhubung dan akses notifikasi diizinkan, layar dibiarkan kosong.
+ * Kalau Owner mencabut HP atau izin notifikasi dimatikan, tombol pemasangan muncul lagi dengan sendirinya.
+ */
+export function HpBankScreen({ logout }: { logout: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  return (
+    <main className={ready ? "min-h-screen bg-white" : "mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 px-5 py-10"}>
+      {ready && <h1 className="sr-only">HP Notifikasi Bank siap</h1>}
+      {!ready && (
+        <>
+          <h1 className="text-xl font-bold text-slate-900">HP Notifikasi Bank</h1>
+          <p className="text-sm text-slate-700">HP ini hanya meneruskan notifikasi uang masuk myBCA ke SLM. Akun ini tidak bisa membuka penjualan, omset, atau data lain.</p>
+        </>
+      )}
+      <div className={ready ? "hidden" : undefined}>
+        <LinkThisPhone endpoint="/api/bank-notifications/self-link" askName={false} onReadyChange={setReady} />
+      </div>
+      {!ready && (
+        <>
+          <p className="text-xs text-slate-600">Setelah terhubung dan akses notifikasi diizinkan, layar ini jadi kosong dan aplikasi boleh ditutup. Kalau HP hilang, Owner cukup menekan Cabut di halaman Uang Masuk Bank.</p>
+          {logout}
+        </>
+      )}
+    </main>
   );
 }
