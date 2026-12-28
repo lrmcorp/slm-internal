@@ -17,7 +17,7 @@ fi
 # Jalankan migrasi dan seed kamera hanya sekali pada kontainer web
 if [ "$1" = "php" ] && [ "$2" = "artisan" ] && [ "$3" = "serve" ]; then
     echo "==> Menyiapkan basis data CCTV SLM..."
-    php artisan migrate --force
+    php artisan migrate --force --path=/opt/cctv-migrations --realpath
 
     php -r '
     require "vendor/autoload.php";

@@ -29,6 +29,9 @@ RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-pr
 COPY . ./
 RUN rm -f bootstrap/cache/*.php && composer dump-autoload --optimize --no-dev
 
+# Volume database menutupi /app/database di server, termasuk migrasi baru, jadi salinannya disimpan di luar folder itu.
+RUN cp -r database/migrations /opt/cctv-migrations
+
 RUN mkdir -p /app/database /app/storage /app/bootstrap/cache && \
     chmod -R 777 /app/database /app/storage /app/bootstrap/cache && \
     chmod +x /app/docker-entrypoint.sh /app/docker/worker.sh
