@@ -8,6 +8,10 @@ on:
         description: "slm atau ankjy"
         default: slm
         required: true
+      ganti_kunci:
+        description: "Sengaja ganti kunci (APK tidak bisa jadi update; HP pasang ulang sekali)"
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -24,6 +28,7 @@ jobs:
           VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
           VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
           BRAND: ${{ inputs.brand }}
+          GANTI_KUNCI: ${{ inputs.ganti_kunci }}
           REF: ${{ github.sha }}
         shell: bash
         run: |
@@ -36,7 +41,7 @@ jobs:
           printf '%s\n' "$VPS_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           SSH="ssh -i $HOME/.ssh/deploy -p $VPS_PORT $VPS_USER@$VPS_HOST"
-          $SSH "BRAND=$BRAND REF=$REF bash -s" <<'REMOTE'
+          $SSH "BRAND=$BRAND REF=$REF GANTI_KUNCI=$GANTI_KUNCI bash -s" <<'REMOTE'
           set -euo pipefail
           keys="/root/android-keystore/$BRAND"
           if [ ! -f "$keys/keystore.properties" ]; then
@@ -46,6 +51,12 @@ jobs:
             dir="$(printf '%s\n' "$found" | grep -E "/$BRAND/keystore.properties\$|/keystore/keystore.properties\$|/android-keystore/keystore.properties\$" | head -1 | xargs -r dirname)"
             [ -n "$dir" ] && grep -q "^storeFile=" "$dir/keystore.properties" 2>/dev/null || { echo "Build dihentikan supaya tidak memakai kunci debug."; exit 1; }
             echo "Memakai kunci di $dir"; keys="$dir"
+            if [ "$GANTI_KUNCI" = "true" ]; then
+              # Kunci ini menjadi kunci tetap brand: build berikutnya memakai folder bawaan dan wajib sama.
+              mkdir -p "/root/android-keystore/$BRAND" && chmod 700 "/root/android-keystore/$BRAND"
+              cp -a "$dir/." "/root/android-keystore/$BRAND/" && find "/root/android-keystore/$BRAND" -type f -exec chmod 600 {} +
+              echo "Kunci disalin ke /root/android-keystore/$BRAND sebagai kunci tetap."
+            fi
           fi
           work=/root/apk-build
           rm -rf "$work" && mkdir -p "$work"
@@ -75,7 +86,10 @@ jobs:
           echo "Sertifikat APK baru : ${new:-tidak terbaca}"
           echo "Sertifikat APK lama : ${old:-tidak terbaca}"
           [ -n "$new" ] || { echo "Tanda tangan APK baru tidak terbaca."; exit 1; }
-          if [ -n "$old" ] && [ "$new" != "$old" ]; then echo "TANDA TANGAN BEDA: APK ini tidak bisa dipasang sebagai update. Dihentikan."; exit 1; fi
+          if [ -n "$old" ] && [ "$new" != "$old" ]; then
+            if [ "$GANTI_KUNCI" = "true" ]; then echo "Tanda tangan beda dan memang disengaja: HP perlu menghapus aplikasi lama sekali."
+            else echo "TANDA TANGAN BEDA: APK ini tidak bisa dipasang sebagai update. Dihentikan."; exit 1; fi
+          fi
           ls -l "$work/$BRAND-android.apk" | awk '{print "Ukuran:", $5, "byte"}'
           REMOTE
           scp -i ~/.ssh/deploy -P "$VPS_PORT" "$VPS_USER@$VPS_HOST:/root/apk-build/$BRAND-android.apk" "./$BRAND-android.apk"
