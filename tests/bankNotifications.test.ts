@@ -14,11 +14,14 @@ describe("parseRupiah", () => {
 
 describe("parseBankNotification", () => {
   it("uang masuk dengan pengirim", () => {
-    const p = parseBankNotification("Dana Masuk", "Dana masuk sebesar Rp 1.250.000,00 dari BUDI SANTOSO ke rekening Anda.");
+    const p = parseBankNotification("Pemasukan", "Pemasukan sebesar Rp 1.250.000,00 dari BUDI SANTOSO ke rekening Anda.");
     expect(p).toMatchObject({ sensitive: false, amount: 1250000, direction: "masuk", senderName: "BUDI SANTOSO" });
   });
-  it("QRIS diterima dihitung masuk", () => {
-    expect(parseBankNotification("Pembayaran QRIS", "Pembayaran diterima IDR 75.000").direction).toBe("masuk");
+  it("tanpa kata pemasukan tidak dihitung masuk", () => {
+    expect(parseBankNotification("Dana Masuk", "Dana masuk Rp 50.000 dari BUDI").direction).not.toBe("masuk");
+  });
+  it("QRIS dengan kata pemasukan dihitung masuk", () => {
+    expect(parseBankNotification("Pemasukan", "Pemasukan QRIS IDR 75.000").direction).toBe("masuk");
   });
   it("uang keluar", () => {
     expect(parseBankNotification("Transaksi", "Dana keluar Rp 100.000 ke TOKO X").direction).toBe("keluar");

@@ -8,14 +8,15 @@ export function bankAppLabel(packageName: string) {
   return BANK_PACKAGES[packageName] ?? packageName;
 }
 
+/** Hanya myBCA dan BCA mobile, tanpa tambahan dari pengaturan server. */
 export function isAllowedBankPackage(packageName: string) {
-  const extra = (process.env.BANK_NOTIFICATION_PACKAGES ?? "").split(",").map((p) => p.trim()).filter(Boolean);
-  return packageName in BANK_PACKAGES || extra.includes(packageName);
+  return packageName in BANK_PACKAGES;
 }
 
 /** OTP, PIN, dan kata sandi tidak pernah disimpan, walau datang dari aplikasi bank. */
 const SENSITIVE = /\b(otp|pin|password|kata ?sandi)\b|kode (verifikasi|otp|aktivasi|rahasia|keamanan)|jangan (berikan|bagikan|sebarkan)/i;
-const INCOMING = /\b(masuk|diterima|terima|menerima|kredit|received|incoming)\b/i;
+/** Atas permintaan pemilik: yang dihitung uang masuk hanya notifikasi dengan kata "pemasukan". */
+const INCOMING = /\bpemasukan\b/i;
 const OUTGOING = /\b(keluar|debit|tarik tunai|top ?up|purchase|pembelian|dibayar|berhasil (transfer|dikirim|membayar)|transfer berhasil)\b/i;
 const CLEARLY_OUT = /\b(keluar|debit|tarik tunai)\b/i;
 
