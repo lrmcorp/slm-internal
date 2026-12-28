@@ -31,10 +31,10 @@ jobs:
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
           ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s <<'REMOTE'
           set -uo pipefail
-          echo "== Hitung orang dan wajah 70 detik, $(TZ=Asia/Jakarta date +%H.%M) WIB"
+          echo "== Hitung orang dan wajah 5 menit, $(TZ=Asia/Jakarta date +%H.%M) WIB"
           cd /opt/slm/cctv
-          timeout 150 docker compose run --rm --no-deps -T people python - <<'PY' 2>&1 | grep -viE "rtsp://|token|password" | tail -25
-          """Hitung orang dan wajah berbeda selama 70 detik. Semua di RAM; hanya angka yang dicetak."""
+          timeout 380 docker compose run --rm --no-deps -T people python - <<'PY' 2>&1 | grep -viE "rtsp://|token|password" | tail -30
+          """Hitung orang dan wajah berbeda selama 5 menit. Semua di RAM; hanya angka yang dicetak."""
           import os, statistics, sys, threading, time
           sys.path.insert(0, "/app")
           import people_worker as pw
@@ -50,8 +50,9 @@ jobs:
           find = pw.PersonDetector(fast=True)
           folder = os.getenv("CCTV_FACE_MODEL_DIR", "/var/lib/cctv-faces")
           reader = pw.FaceReader(folder, 1)
+          latest, together = {}, []
           frames, counts, widths, heights, size, faces = {}, {}, {}, {}, {}, []
-          end = time.time() + 70
+          end = time.time() + 300
           while time.time() < end:
               idle = True
               for n, feed in feeds.items():
@@ -61,13 +62,15 @@ jobs:
                   idle, size[n] = False, f"{image.shape[1]}x{image.shape[0]}"
                   people = find.detect(image)
                   counts.setdefault(n, []).append(len(people))
+                  latest[n] = (time.time(), len(people))
+                  together.append(sum(c for at, c in latest.values() if time.time() - at < 3))
                   for person in people[:6]:
                       heights.setdefault(n, []).append(round((person["box"][3] - person["box"][1]) * 100))
                       face = reader.read(image, person["box"])
                       if face:
                           widths.setdefault(n, []).append(round(face[2]))
-                          if face[2] >= 40:
-                              faces.append((n, face[0]))
+                          if face[2] >= 22:
+                              faces.append((n, face[0], face[2]))
               if idle:
                   time.sleep(0.1)
           stop.set()
@@ -78,16 +81,20 @@ jobs:
                   continue
               print(f"kamera {n}: {size[n]}, {len(c)} gambar | orang terbanyak {max(c)}, tengah {statistics.median(c):g} | tinggi orang {min(h, default=0)}-{max(h, default=0)}% gambar"
                     f" | wajah terlihat {len(w)} kali, lebar {min(w, default=0)}-{max(w, default=0)} px, cukup besar (40 px) {sum(x >= 40 for x in w)} kali")
-          groups = []
-          for n, face in faces:
-              best = max(groups, key=lambda g: max(float(face @ f) for f in g["f"]), default=None)
-              if best and max(float(face @ f) for f in best["f"]) >= FaceGallery.SAME_THRESHOLD:
-                  best["f"].append(face); best["k"].add(n)
-              else:
-                  groups.append({"f": [face], "k": {n}})
-          print("wajah berbeda (terlihat minimal 2 kali):", sum(len(g["f"]) >= 2 for g in groups), "| sekali saja:", sum(len(g["f"]) == 1 for g in groups))
-          for i, g in enumerate(sorted(groups, key=lambda g: -len(g["f"]))[:8], 1):
-              print(f"  wajah {i}: {len(g['f'])} kali, kamera {sorted(g['k'])}")
+          print("jumlah orang di semua kamera pada saat yang sama (jumlah: berapa kali):", {k: together.count(k) for k in sorted(set(together))})
+          for least in (22, 30, 40):
+              chosen = [f for f in faces if f[2] >= least]
+              for same in (0.42, 0.36):
+                  groups = []
+                  for n, face, _ in chosen:
+                      score, best = max(((max(float(face @ f) for f in g["f"]), i) for i, g in enumerate(groups)), default=(0, None))
+                      if score >= same:
+                          groups[best]["f"].append(face); groups[best]["k"].add(n)
+                      else:
+                          groups.append({"f": [face], "k": {n}})
+                  groups.sort(key=lambda g: -len(g["f"]))
+                  print(f"wajah >= {least} px, ambang {same}: {len(chosen)} wajah, orang berbeda (minimal 3 kali) {sum(len(g['f']) >= 3 for g in groups)}, dua kali {sum(len(g['f']) == 2 for g in groups)}, sekali {sum(len(g['f']) == 1 for g in groups)} | terbesar",
+                        [(len(g["f"]), sorted(g["k"])) for g in groups[:6]])
           sys.stdout.flush(); os._exit(0)
           PY
           REMOTE
