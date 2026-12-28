@@ -30,7 +30,7 @@ from face_id import FaceReader, fetch_models
 from logic import inside
 from people_logic import (FaceGallery, IdleMeter, PersonTracker, RecentKeys, ServiceCounter, StorefrontCounter, Whereabouts, vote_identity)
 from person_detector import PersonDetector
-from runtime import camera_url, redact, via_relay
+from runtime import camera_url, via_relay
 from shop_photo import ShopPhotographer
 
 cv2.setNumThreads(1)
@@ -627,7 +627,8 @@ class PeopleWorker:
                     if active:
                         self.apply(data)
                 except Exception as exc:
-                    LOG.warning("Sinkron laporan orang gagal: %s", redact(type(exc).__name__))
+                    LOG.warning("Sinkron laporan orang gagal: %s %s", type(exc).__name__,
+                                getattr(getattr(exc, "response", None), "status_code", ""))
                 self.pending = None
             if self.pending is None and now - last_sync >= (30 if active else 300):
                 self.last_seen = self.whereabouts.latest()

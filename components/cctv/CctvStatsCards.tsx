@@ -1,3 +1,5 @@
+import type { CctvLiveSystem } from "./CctvCameraStatus";
+
 export interface CctvStatsData {
   today: {
     totalDetections: number;
@@ -6,20 +8,12 @@ export interface CctvStatsData {
     byStore: Record<string, number>;
     byCamera: Record<string, number>;
   };
-  liveSystem?: {
-    status: string;
-    cameras: Array<{
-      id: number | string;
-      name: string;
-      status: "online" | "offline";
-    }>;
-  } | null;
+  liveSystem?: CctvLiveSystem | null;
 }
 
 export function CctvStatsCards({ stats }: { stats: CctvStatsData }) {
-  const onlineCameras =
-    stats.liveSystem?.cameras?.filter((c) => c.status === "online").length ??
-    Object.keys(stats.today.byCamera).length;
+  const cameras = stats.liveSystem?.cameras;
+  const onlineCameras = cameras?.filter((c) => c.status === "online").length ?? 0;
 
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4 mb-6">
@@ -89,16 +83,16 @@ export function CctvStatsCards({ stats }: { stats: CctvStatsData }) {
       <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs">
         <div className="flex items-center justify-between">
           <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-            Kamera Meja Aktif
+            Kamera Online
           </p>
-          <span className="flex h-2.5 w-2.5 rounded-full bg-brand-500 ring-4 ring-brand-100" />
+          <span className={`flex h-2.5 w-2.5 rounded-full ${onlineCameras > 0 ? "bg-brand-500" : "bg-amber-500"}`} />
         </div>
         <p className="mt-2 text-2xl sm:text-3xl font-extrabold text-slate-900">
-          {onlineCameras} <span className="text-sm font-normal text-slate-400">meja</span>
+          {cameras ? onlineCameras : "-"}
+          {cameras && <span className="text-sm font-normal text-slate-500"> dari {cameras.length}</span>}
         </p>
-        <p className="mt-1 text-xs text-slate-500 flex items-center gap-1.5 font-medium">
-          <span className={`h-1.5 w-1.5 rounded-full ${stats.liveSystem?.status === "healthy" || onlineCameras > 0 ? "bg-brand-500 animate-pulse" : "bg-slate-400"}`} />
-          <span>{stats.liveSystem?.status === "healthy" ? "Sistem CCTV Terhubung" : "Standby Meja Packing"}</span>
+        <p className="mt-1 text-xs text-slate-500 font-medium">
+          {stats.liveSystem ? "Server CCTV terhubung" : "Server CCTV tidak menjawab"}
         </p>
       </div>
     </div>

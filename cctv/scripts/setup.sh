@@ -36,6 +36,6 @@ python3 scripts/docker_with_proxy.py docker run --rm --user "$(id -u):$(id -g)" 
 if grep -q '^APP_KEY=$' backend/.env; then
   python3 scripts/docker_with_proxy.py docker compose run --rm --no-deps web php artisan key:generate --force
 fi
-python3 scripts/docker_with_proxy.py docker compose run --rm --no-deps web php artisan migrate --force
+python3 scripts/docker_with_proxy.py docker compose run --rm --no-deps web php artisan migrate --force --path=/opt/cctv-migrations --realpath
 python3 scripts/docker_with_proxy.py docker compose build vision
 echo 'Setup selesai. Buat pengguna: docker compose run --rm --no-deps web php artisan cctv:create-admin email@contoh.com'

@@ -63,6 +63,27 @@ class SlmExternalIntegrationTest extends TestCase
             ->assertOk();
     }
 
+    public function test_status_reports_last_frame_time_separately_from_offline_heartbeat(): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        $this->camera()->update(['status' => 'offline', 'last_seen_at' => now(), 'frame_at' => now()->subHours(3)]);
+
+        $this->withToken($this->token)->getJson('/api/v1/slm/status')->assertOk()
+            ->assertJsonPath('status', 'healthy')
+            ->assertJsonPath('cameras.0.status', 'offline')
+            ->assertJsonPath('cameras.0.last_frame_at', now()->subHours(3)->toIso8601String());
+    }
+
+    public function test_dashboard_login_ignores_email_letter_case(): void
+    {
+        $user = \App\Models\User::factory()->create(['email' => 'Admin@Contoh.id', 'password' => 'kata-sandi-uji-1']);
+
+        $this->post('/login', ['email' => 'admin@contoh.id', 'password' => 'salah-sekali-1'])->assertSessionHasErrors('email');
+        $this->assertGuest();
+        $this->post('/login', ['email' => 'admin@contoh.id', 'password' => 'kata-sandi-uji-1'])->assertRedirect('/');
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_slm_api_status_returns_camera_health_and_totals(): void
     {
         $cam = $this->camera();
