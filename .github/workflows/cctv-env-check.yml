@@ -94,6 +94,18 @@ jobs:
           SELECT 'HP Owner terdaftar', count(*), to_char(max(p."lastSentAt") AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI'), max(p."failureCount") FROM "PushSubscription" p JOIN "User" u ON u.id = p."userId" WHERE u.role = 'OWNER';
           SQL
           docker logs --since "$today_utc" slm-app 2>&1 | grep -E "\[push\] laporan staf CCTV|\[cctv\] nota untuk laporan" | cut -c1-160 | tail -5 || true
+          echo "== Diagnosa sinkron people (status HTTP dan pesan singkat)"
+          docker exec cctvslm-people-1 python -c '
+          import os, requests
+          s = requests.Session(); s.headers["X-CCTV-Ingest-Token"] = os.environ.get("CCTV_INGEST_TOKEN", "")
+          r = s.post("http://web:8000/api/ingest/people/sync", timeout=15, json={"active": True, "faces_ready": False, "staff_seen": [], "cameras": []})
+          print("sync:", r.status_code, r.text[:300].replace(os.environ.get("CCTV_INGEST_TOKEN", "x") or "x", "***"))
+          ' 2>&1 | tail -3 || true
+          docker exec cctvslm-web-1 sh -c "cat storage/logs/laravel-\$(date +%Y-%m-%d).log 2>/dev/null" | grep -E "\.(ERROR|CRITICAL)" | sed -E 's/^\[[^]]*\] //' | cut -c1-220 | sort | uniq -c | sort -rn | head -6 || true
+          echo "== MKR: label QR CCTV per hari (7 hari, jumlah saja)"
+          docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -10 || true
+          SELECT to_char("createdAt" AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD'), count(*) FROM "CctvDetectionLog" WHERE "createdAt" > now() - interval '7 days' GROUP BY 1 ORDER BY 1;
+          SQL
           echo "== Versi kode di server"
           git -C /opt/slm log --oneline -1 2>/dev/null | cut -c1-60 || true
           REMOTE
