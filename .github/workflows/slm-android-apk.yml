@@ -54,18 +54,25 @@ jobs:
           git -C "$work/src" checkout -q "$REF"
           mkdir -p "$work/src/android/keystore/$BRAND"
           cp -a "$keys/." "$work/src/android/keystore/$BRAND/"
-          docker run --rm -v "$work/src/android:/project" -v /root/.gradle-apk-cache:/root/.gradle -w /project ghcr.io/cirruslabs/android-sdk:35 \
-            bash -c "chmod +x gradlew && ./gradlew --no-daemon -q assembleRelease -Pbrand=$BRAND" 2>&1 | grep -v -i "password" | tail -30
+          # Tanda tangan harus sama dengan APK yang sudah dipasang di HP, supaya bisa dipasang sebagai update.
+          url=https://mkr.lrmslm.com/downloads/slm-android.apk; [ "$BRAND" = ankjy ] && url=https://ankjy.lrmslm.com/downloads/ankjy-android.apk
+          curl -fsSL "$url" -o "$work/src/android/old.apk" || true
+          set +e
+          docker run --rm -v "$work/src/android:/project" -v /root/.gradle-apk-cache:/root/.gradle -w /project ghcr.io/cirruslabs/android-sdk:35 bash -c "
+            chmod +x gradlew && ./gradlew --no-daemon -q assembleRelease -Pbrand=$BRAND || exit 1
+            bt=\$(ls -d \$ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
+            \${bt}apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -m1 'SHA-256' | sed 's/.*: //' > new.sha
+            [ -s old.apk ] && \${bt}apksigner verify --print-certs old.apk | grep -m1 'SHA-256' | sed 's/.*: //' > old.sha
+            true" 2>&1 | grep -v -i "password" | tail -30
+          build_status=${PIPESTATUS[0]}
+          set -e
           rm -rf "$work/src/android/keystore"
+          [ "$build_status" = 0 ] || { echo "Build gagal (kode $build_status)."; exit 1; }
           apk="$work/src/android/app/build/outputs/apk/release/app-release.apk"
           [ -f "$apk" ] || { echo "APK tidak terbentuk."; exit 1; }
           cp "$apk" "$work/$BRAND-android.apk"
-          # Tanda tangan harus sama dengan APK yang sudah dipasang di HP, supaya bisa dipasang sebagai update.
-          url=https://mkr.lrmslm.com/downloads/slm-android.apk; [ "$BRAND" = ankjy ] && url=https://ankjy.lrmslm.com/downloads/ankjy-android.apk
-          curl -fsSL "$url" -o "$work/old.apk" || true
-          digest() { docker run --rm -v "$work:/w" ghcr.io/cirruslabs/android-sdk:35 bash -c "\$(ls -d \$ANDROID_HOME/build-tools/*/ | tail -1)apksigner verify --print-certs /w/$1" 2>/dev/null | grep -m1 "SHA-256" | sed 's/.*: //'; }
-          new="$(digest "$BRAND-android.apk")"; old="$( [ -s "$work/old.apk" ] && digest old.apk || true)"
-          echo "Sertifikat APK baru : $new"
+          new="$(cat "$work/src/android/new.sha" 2>/dev/null || true)"; old="$(cat "$work/src/android/old.sha" 2>/dev/null || true)"
+          echo "Sertifikat APK baru : ${new:-tidak terbaca}"
           echo "Sertifikat APK lama : ${old:-tidak terbaca}"
           [ -n "$new" ] || { echo "Tanda tangan APK baru tidak terbaca."; exit 1; }
           if [ -n "$old" ] && [ "$new" != "$old" ]; then echo "TANDA TANGAN BEDA: APK ini tidak bisa dipasang sebagai update. Dihentikan."; exit 1; fi
