@@ -17,7 +17,18 @@ fi
 # Jalankan migrasi dan seed kamera hanya sekali pada kontainer web
 if [ "$1" = "php" ] && [ "$2" = "artisan" ] && [ "$3" = "serve" ]; then
     echo "==> Menyiapkan basis data CCTV SLM..."
-    php artisan migrate --force --path=/opt/cctv-migrations --realpath
+    # Volume /app/database menutupi folder migrasi image; salin versi image supaya migrasi baru tidak terlewat.
+    if [ -d /opt/cctv-migrations ]; then
+        mkdir -p /app/database/migrations
+        cp -a /opt/cctv-migrations/. /app/database/migrations/
+    fi
+    if php artisan migrate:status 2>/dev/null | grep -q "Pending"; then
+        backup="/app/database/backup-sebelum-migrasi-$(date +%Y%m%d-%H%M%S).sqlite"
+        cp /app/database/database.sqlite "$backup"
+        echo "==> Cadangan database sebelum migrasi: $backup"
+        ls -1t /app/database/backup-sebelum-migrasi-*.sqlite 2>/dev/null | tail -n +4 | xargs -r rm -f
+    fi
+    php artisan migrate --force
 
     php -r '
     require "vendor/autoload.php";

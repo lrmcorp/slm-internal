@@ -1,0 +1,65 @@
+name: CCTV · Reset password admin
+# Dijalankan manual. Isi dulu secret repo CCTV_RESET_EMAIL dan CCTV_RESET_PASSWORD (minimal 12 karakter), lalu hapus
+# keduanya setelah berhasil. Log repo publik: email dan password tidak dicetak.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cctv-production-deploy
+  cancel-in-progress: false
+jobs:
+  reset:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: cctv-production
+    steps:
+      - name: Ganti password akun admin dashboard CCTV
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+          RESET_EMAIL: ${{ secrets.CCTV_RESET_EMAIL }}
+          RESET_PASSWORD: ${{ secrets.CCTV_RESET_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VPS_HOST VPS_PORT VPS_USER RESET_EMAIL; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          # Baris baru yang ikut tersalin di ujung dibuang; spasi di dalam password tetap.
+          RESET_PASSWORD=$(printf '%s' "$RESET_PASSWORD" | tr -d '\r\n')
+          [ -n "$RESET_EMAIL" ] || { echo "Secret CCTV_RESET_EMAIL belum diisi"; exit 1; }
+          [ "${#RESET_PASSWORD}" -ge 12 ] || { echo "Secret CCTV_RESET_PASSWORD kosong atau kurang dari 12 karakter"; exit 1; }
+          payload=$(jq -nc --arg email "$RESET_EMAIL" --arg password "$RESET_PASSWORD" '{$email, $password}' | base64 -w0)
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/cctv_deploy && chmod 600 ~/.ssh/cctv_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          remote=$(cat <<'REMOTE'
+          docker exec -i cctvslm-web-1 php <<'PHP'
+          <?php
+          require '/app/vendor/autoload.php';
+          $app = require '/app/bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          $data = json_decode(base64_decode('@@DATA@@'), true);
+          if (!filter_var($data['email'] ?? '', FILTER_VALIDATE_EMAIL)) { echo "Format email tidak valid\n"; exit(1); }
+          try {
+              $user = App\Models\User::whereRaw('lower(email) = ?', [strtolower($data['email'])])->first();
+              $new = !$user;
+              $user ??= new App\Models\User(['name' => strtok($data['email'], '@'), 'email' => $data['email']]);
+              $user->fill(['password' => $data['password'], 'is_admin' => true])->save();
+              // Password lama bisa sudah diketahui orang lain: semua yang sedang masuk harus login ulang.
+              Illuminate\Support\Facades\DB::table('api_tokens')->where('user_id', $user->id)->delete();
+              foreach (glob('/app/storage/framework/sessions/*') ?: [] as $file) { @unlink($file); }
+          } catch (Throwable $error) {
+              echo 'Gagal: '.class_basename($error)."\n"; exit(1);
+          }
+          echo $new ? "Email itu belum terdaftar, jadi akun admin BARU dibuat\n" : "Password akun admin diganti\n";
+          echo 'Jumlah akun admin: '.App\Models\User::where('is_admin', true)->count()."\n";
+          PHP
+          REMOTE
+          )
+          printf '%s\n' "${remote/@@DATA@@/$payload}" | ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s
+          echo "Selesai. Hapus secret CCTV_RESET_EMAIL dan CCTV_RESET_PASSWORD."
