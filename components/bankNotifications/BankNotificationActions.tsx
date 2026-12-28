@@ -30,6 +30,19 @@ function useAction() {
 
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
+/** Menu Sudah Dibayar: Admin mengonfirmasi, nota hilang dari daftar. */
+export function ConfirmPaidButton({ saleId }: { saleId: string }) {
+  const { busy, error, run } = useAction();
+  return (
+    <span className="inline-flex flex-col items-end gap-1">
+      <button type="button" disabled={busy} onClick={() => run("/api/bank-notifications/confirm-paid", post({ saleId }))} className={`${button} bg-brand-700 text-white`}>
+        {busy ? "Menyimpan..." : "Konfirmasi"}
+      </button>
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
 export type CandidateOption = { id: string; label: string };
 
 /** Pilih nota dari kandidat, ketik nomor nota, atau abaikan. */

@@ -4,7 +4,7 @@ import { can, type Role, type RoleSubject } from "@/lib/auth/roles";
 import { getTempoMetricsSummary } from "@/lib/tempo/store";
 import { canUseSuratJalan } from "@/lib/suratJalan/access";
 import { countTokoBawahAttention } from "@/lib/tokoBawah/store";
-import { countReadyToShip } from "@/lib/bankNotifications/store";
+import { countPaidUnconfirmed } from "@/lib/bankNotifications/store";
 
 export type NavBadge = { count: number; title: string };
 export type NavBadges = Partial<Record<string, NavBadge>>;
@@ -26,9 +26,9 @@ export async function getNavBadges(role: RoleSubject): Promise<NavBadges> {
     can(role, "do.view") ? safe(() => prisma.deliveryOrder.count({ where: { status: { not: "selesai" }, salesRecord: { approvalStatus: { not: "cancelled" } } } })) : null,
     canTempo || canTempoDue ? safe(() => getTempoMetricsSummary({})) : null,
     canUseSuratJalan(role) ? safe(() => countTokoBawahAttention()) : null,
-    can(role, "do.view") ? safe(() => countReadyToShip()) : null
+    can(role, "do.view") ? safe(() => countPaidUnconfirmed()) : null
   ]);
-  if (readyToShip) badges["siap-dikirim"] = { count: readyToShip, title: `${readyToShip} nota sudah dibayar, barang belum dikirim` };
+  if (readyToShip) badges["sudah-dibayar"] = { count: readyToShip, title: `${readyToShip} nota sudah dibayar, belum dikonfirmasi` };
   if (suratJalan) {
     const count = suratJalan.open + suratJalan.check;
     if (count) badges["toko-bawah"] = { count, title: `${suratJalan.open} pesanan menunggu toko bawah, ${suratJalan.check} kiriman perlu dicek` };

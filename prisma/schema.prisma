@@ -1829,6 +1829,9 @@ model BankNotification {
   candidateSaleIds Json?
   matchedByName    String?
   matchedAt        DateTime?
+  /// Admin menekan Konfirmasi di menu Sudah Dibayar: nota hilang dari daftar.
+  confirmedAt      DateTime?
+  confirmedByName  String?
   createdAt        DateTime               @default(now())
 
   @@index([status, postedAt])

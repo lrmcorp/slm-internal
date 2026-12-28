@@ -316,10 +316,10 @@ export async function announceOnCctv(text: string, channels?: number[], report?:
   }
 }
 
-/** "Uang masuk terverifikasi", isi: "<no nota> - <customer> - barang bisa dikirim". Tanpa nominal. */
+/** "Sudah dibayar", isi: "<no nota> - <customer> - transfer terverifikasi". Tanpa nominal. */
 export function paymentVerifiedMessage(input: { transactionNumber?: string | null; customerName: string }) {
   const parts = [input.transactionNumber?.trim(), input.customerName.trim() || "Customer"].filter(Boolean);
-  return { title: "Uang masuk terverifikasi", body: `${parts.join(" - ")} - barang bisa dikirim` };
+  return { title: "Sudah dibayar", body: `${parts.join(" - ")} - transfer terverifikasi` };
 }
 
 /** Kabari Admin dan tim packing bahwa transfer nota ini sudah masuk. Tidak pernah melempar error. */
@@ -333,7 +333,7 @@ export async function notifyPaymentVerified(saleId: string) {
     if (!sale || sale.isTestTransaction || sale.approvalStatus === "cancelled") return;
     await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, {
       ...paymentVerifiedMessage(sale),
-      url: "/siap-dikirim",
+      url: "/sudah-dibayar",
       tag: `bayar-${saleId}`,
     });
   } catch (error) {

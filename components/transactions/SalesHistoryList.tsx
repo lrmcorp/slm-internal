@@ -345,8 +345,8 @@ function ExpandButton({
 /** Tanda barang yang terjual melebihi stok (stok kosong tapi tetap jadi penjualan). */
 function PaidVerifiedBadge() {
   return (
-    <span title="Transfer sudah masuk ke rekening, barang bisa dikirim" className="whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
-      Uang masuk ✓
+    <span title="Sudah dibayar: transfer sudah masuk ke rekening dan terverifikasi" className="whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+      Sudah dibayar ✓
     </span>
   );
 }

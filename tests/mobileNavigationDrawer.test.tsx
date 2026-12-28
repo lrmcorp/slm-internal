@@ -25,7 +25,7 @@ describe("global navigation", () => {
       ["/penjualan/po", "Daftar PO"],
       ["/penjualan/toko-bawah", "Toko Bawah"],
       ["/penjualan/draft", "Draft Penjualan"],
-      ["/siap-dikirim", "Siap Dikirim"],
+      ["/sudah-dibayar", "Sudah Dibayar"],
       ["/delivery-orders", "Delivery Order (DO)"],
       ["/pengeluaran/cepat", "Uang Kecil"],
       ["/tempo", "Tempo & Piutang"],
@@ -41,7 +41,7 @@ describe("global navigation", () => {
   it("shows Delivery Order plus stock & mutasi menus to Petugas DO / packing (DELIVERY_DRIVER)", () => {
     expect(visibleNavLinks("DELIVERY_DRIVER").map((link) => [link.href, link.label])).toEqual([
       ["/penjualan/toko-bawah", "Toko Bawah"],
-      ["/siap-dikirim", "Siap Dikirim"],
+      ["/sudah-dibayar", "Sudah Dibayar"],
       ["/delivery-orders", "Delivery Order (DO)"],
       ["/inventory", "Stok Gudang & Toko"],
       ["/inventory/permintaan-gudang", "Terjual dari Gudang"],
