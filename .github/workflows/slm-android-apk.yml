@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
 permissions:
-  contents: read
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -94,6 +94,13 @@ jobs:
           REMOTE
           scp -i ~/.ssh/deploy -P "$VPS_PORT" "$VPS_USER@$VPS_HOST:/root/apk-build/$BRAND-android.apk" "./$BRAND-android.apk"
           $SSH "rm -rf /root/apk-build"
+      - name: Terbitkan sebagai release (APK memang publik di /downloads)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRAND: ${{ inputs.brand }}
+        run: |
+          tag="$BRAND-android-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" "./$BRAND-android.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "APK $BRAND (build $GITHUB_RUN_NUMBER)" --notes "Dibangun di VPS dari ${GITHUB_SHA::7}." --prerelease
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.brand }}-android-apk
