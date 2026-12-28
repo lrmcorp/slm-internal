@@ -61,7 +61,8 @@ export async function ingestNotification(deviceId: string, input: IncomingNotifi
   const parsed = parseBankNotification(input.title, input.text);
   if (parsed.sensitive) return { stored: false as const, reason: "berisi kode rahasia" };
   if (parsed.amount === null) return { stored: false as const, reason: "tanpa nominal" };
-  if (parsed.direction === "keluar") return { stored: false as const, reason: "uang keluar" };
+  // Hanya uang masuk yang jelas; uang keluar dan notifikasi yang arahnya tidak jelas tidak disimpan.
+  if (parsed.direction !== "masuk") return { stored: false as const, reason: parsed.direction === "keluar" ? "uang keluar" : "bukan uang masuk" };
 
   const recent = await prisma.bankNotification.count({ where: { deviceId, createdAt: { gt: new Date(Date.now() - 3600_000) } } });
   if (recent >= MAX_PER_HOUR) throw new BankNotificationError("Terlalu banyak notifikasi dari HP ini dalam satu jam.", 429);
