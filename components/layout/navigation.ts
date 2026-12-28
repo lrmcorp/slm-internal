@@ -615,12 +615,10 @@ export type NavSection = { id: string; label: string; group: NavSectionGroup; hr
 
 export const NAV_SECTIONS: NavSection[] = [
   { id: "dashboard", label: "Dashboard", group: "Utama", hrefs: ["/dashboard"] },
-  { id: "penjualan", label: "Penjualan", group: "Penjualan & Kas", hrefs: ["/penjualan", "/penjualan/input", "/penjualan/draft", "/penjualan/retur"], home: "/penjualan",
-    tabs: { "/penjualan": "Riwayat", "/penjualan/input": "Input Baru", "/penjualan/draft": "Draft", "/penjualan/retur": "Retur" } },
-  { id: "po", label: "Daftar PO", group: "Penjualan & Kas", hrefs: ["/penjualan/po"] },
+  // Daftar PO, Sudah Dibayar, dan Izin Cetak jadi tab di Penjualan supaya menu samping tetap ringkas.
+  { id: "penjualan", label: "Penjualan", group: "Penjualan & Kas", hrefs: ["/penjualan", "/penjualan/input", "/penjualan/draft", "/penjualan/retur", "/penjualan/po", "/sudah-dibayar", "/penjualan/izin-cetak"], home: "/penjualan",
+    tabs: { "/penjualan": "Riwayat", "/penjualan/input": "Input Baru", "/penjualan/draft": "Draft", "/penjualan/retur": "Retur", "/penjualan/po": "Daftar PO", "/sudah-dibayar": "Sudah Dibayar", "/penjualan/izin-cetak": "Izin Cetak" } },
   { id: "toko-bawah", label: "Toko Bawah", group: "Penjualan & Kas", hrefs: ["/penjualan/toko-bawah"] },
-  { id: "izin-cetak", label: "Izin Cetak", group: "Penjualan & Kas", hrefs: ["/penjualan/izin-cetak"] },
-  { id: "sudah-dibayar", label: "Sudah Dibayar", group: "Penjualan & Kas", hrefs: ["/sudah-dibayar"] },
   { id: "do", label: "Delivery Order", group: "Penjualan & Kas", hrefs: ["/delivery-orders"] },
   { id: "tempo", label: "Tempo & Piutang", group: "Penjualan & Kas", hrefs: ["/tempo"] },
   { id: "pengeluaran", label: "Pengeluaran", group: "Penjualan & Kas", hrefs: ["/pengeluaran", "/pengeluaran/input", "/pengeluaran/cepat", "/kas-bank", "/uang-masuk"], home: "/pengeluaran",

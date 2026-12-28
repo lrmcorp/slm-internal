@@ -28,7 +28,7 @@ export async function getNavBadges(role: RoleSubject): Promise<NavBadges> {
     canUseSuratJalan(role) ? safe(() => countTokoBawahAttention()) : null,
     can(role, "do.view") ? safe(() => countPaidUnconfirmed()) : null
   ]);
-  if (readyToShip) badges["sudah-dibayar"] = { count: readyToShip, title: `${readyToShip} nota sudah dibayar, belum dikonfirmasi` };
+  if (readyToShip) badges.penjualan = { count: readyToShip, title: `${readyToShip} nota sudah dibayar, belum dikonfirmasi` };
   if (suratJalan) {
     const count = suratJalan.open + suratJalan.check;
     if (count) badges["toko-bawah"] = { count, title: `${suratJalan.open} pesanan menunggu toko bawah, ${suratJalan.check} kiriman perlu dicek` };
