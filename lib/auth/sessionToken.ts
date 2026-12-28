@@ -9,13 +9,16 @@ import { ROLES, type Role } from "./roles";
 export const LOCAL_SESSION_COOKIE = "aneka_jaya_session";
 export const SESSION_TTL_SECONDS = 60 * 60 * 12;
 export const OWNER_IDLE_TTL_SECONDS = 60 * 60 * 24;
+/** HP Notifikasi Bank tetap login (diingat) setahun, supaya HP penerima tidak perlu login ulang. */
+export const HP_BANK_TTL_SECONDS = 60 * 60 * 24 * 365;
 /** Perpanjangan paling sering tiap 5 menit, supaya tidak menulis cookie di setiap request. */
 const REFRESH_AFTER_SECONDS = 60 * 5;
 
 export type SessionPayload = { externalId: string; name?: string; role?: Role; roles?: Role[]; iat?: number; exp: number };
 
 export function sessionTtlFor(role?: Role) {
-  return role === "OWNER" ? OWNER_IDLE_TTL_SECONDS : SESSION_TTL_SECONDS;
+  if (role === "OWNER") return OWNER_IDLE_TTL_SECONDS;
+  return role === "HP_BANK" ? HP_BANK_TTL_SECONDS : SESSION_TTL_SECONDS;
 }
 
 type Env = Record<string, string | undefined>;
@@ -44,6 +47,8 @@ export function accessHours(env: Env = process.env, role?: Role): Hours | null {
     const parsed = parseHours(own);
     if (parsed !== undefined) return parsed;
   }
+  // HP Notifikasi Bank: tanpa batas jam (hanya libur hari Minggu, lihat withinAccessHours).
+  if (role === "HP_BANK") return null;
   const general = parseHours(env.ACCESS_HOURS ?? "08:00-18:00");
   if (general === null) return null;
   const base = general ?? { start: 8 * 60, end: 18 * 60 };
@@ -63,8 +68,14 @@ function jakartaMinutes(now: number) {
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 }
 
+/** Hari Minggu WIB. */
+export function isJakartaSunday(now = Date.now()) {
+  return new Date(now + 7 * 60 * 60 * 1000).getUTCDay() === 0;
+}
+
 export function withinAccessHours(role: Role | undefined, now = Date.now(), env: Env = process.env) {
   if (role === "OWNER") return true;
+  if (role === "HP_BANK" && isJakartaSunday(now)) return false;
   const h = accessHours(env, role);
   if (!h) return true;
   const m = jakartaMinutes(now);

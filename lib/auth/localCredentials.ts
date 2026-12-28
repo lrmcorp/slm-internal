@@ -5,6 +5,7 @@ import { setLocalSessionCookie } from "./localSession";
 import { accessHoursLabel, withinAccessHours } from "./sessionToken";
 
 export function outsideHoursMessage(role?: Role) {
+  if (role === "HP_BANK") return "Akun HP Notifikasi Bank tidak bisa dibuka hari Minggu. Notifikasi bank tetap terkirim.";
   const hours = accessHoursLabel(process.env, role);
   return `Akun ${role ? roleLabel(role) : "ini"} hanya bisa dipakai jam ${hours ?? "kerja"}. Di luar jam itu hanya Super Admin yang bisa masuk.`;
 }

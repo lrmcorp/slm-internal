@@ -40,3 +40,32 @@ describe("akun HP Notifikasi Bank", () => {
     expect(proxy(req("/api/bank-notifications/self-link")).status).not.toBe(403);
   });
 });
+
+describe("sesi dan jam akun HP Notifikasi Bank", () => {
+  // Senin 28 Des 2026 02.00 WIB dan Minggu 27 Des 2026 12.00 WIB.
+  const mondayNight = Date.UTC(2026, 11, 27, 19, 0);
+  const sunday = Date.UTC(2026, 11, 27, 5, 0);
+
+  it("tanpa batas jam kecuali Minggu", async () => {
+    const { withinAccessHours } = await import("@/lib/auth/sessionToken");
+    expect(withinAccessHours("HP_BANK", mondayNight)).toBe(true);
+    expect(withinAccessHours("HP_BANK", sunday)).toBe(false);
+  });
+
+  it("login diingat setahun", async () => {
+    vi.stubEnv("AUTH_SESSION_SECRET", "rahasia-uji-panjang-sekali-1234567890");
+    const { createSessionToken, readSessionToken } = await import("@/lib/auth/sessionToken");
+    const now = Date.now();
+    const exp = readSessionToken(createSessionToken("hp-1", "HP_BANK", now))!.exp;
+    expect(exp - Math.floor(now / 1000)).toBeGreaterThan(360 * 86400);
+  });
+
+  it("hari Minggu sesi tidak dihapus proxy", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(sunday);
+    vi.stubEnv("AUTH_SESSION_SECRET", "rahasia-uji-panjang-sekali-1234567890");
+    const res = proxy(req("/hp-bank"));
+    expect(res.cookies.get(LOCAL_SESSION_COOKIE)?.value ?? "kept").toBe("kept");
+    vi.useRealTimers();
+  });
+});
