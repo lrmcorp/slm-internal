@@ -49,6 +49,8 @@ export interface CctvCameraStatus {
   detector_ready: boolean;
   last_seen_at?: string;
   lastSeenAt?: string;
+  /** last_seen_at ikut maju saat kamera offline; jam ini hanya maju kalau ada gambar. */
+  last_frame_at?: string | null;
   fresh: boolean;
   fps?: number;
 }

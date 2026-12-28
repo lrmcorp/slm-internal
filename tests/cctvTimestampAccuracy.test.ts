@@ -45,6 +45,7 @@ import {
   getCctvDashboardSummary,
   getCctvOutboundReport,
   getCctvStats,
+  PACKED_CONDITION,
 } from "@/lib/cctv/store";
 import { fetchSnapshotCaptureDate } from "@/lib/cctv/client";
 import { POST as postCctvEvent } from "@/app/api/cctv/events/route";
@@ -100,16 +101,20 @@ describe("CCTV Physical Timestamp Accuracy & Date Filtering Audit", () => {
 
       await getCctvDashboardSummary();
 
-      // Check first call to count (totalPackedToday)
-      expect(mockCount).toHaveBeenCalledWith(
+      // totalPackedToday: arti "selesai packing" yang sama dengan laporan, dibatasi jam packing hari ini
+      expect(mockFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: expect.objectContaining({
-            eventType: "packing_completed",
-            OR: expect.arrayContaining([
-              expect.objectContaining({ packingCompletedAt: expect.any(Object) }),
-              expect.objectContaining({ packingCompletedAt: null, createdAt: expect.any(Object) }),
-            ]),
-          }),
+          where: {
+            AND: [
+              PACKED_CONDITION,
+              {
+                OR: [
+                  { packingCompletedAt: expect.any(Object) },
+                  { packingCompletedAt: null, createdAt: expect.any(Object) },
+                ],
+              },
+            ],
+          },
         })
       );
 
@@ -135,8 +140,8 @@ describe("CCTV Physical Timestamp Accuracy & Date Filtering Audit", () => {
       expect(mockFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            eventType: "packing_completed",
             AND: expect.arrayContaining([
+              PACKED_CONDITION,
               expect.objectContaining({
                 OR: expect.arrayContaining([
                   expect.objectContaining({ packingCompletedAt: expect.any(Object) }),
@@ -145,7 +150,6 @@ describe("CCTV Physical Timestamp Accuracy & Date Filtering Audit", () => {
               }),
             ]),
           }),
-          orderBy: [{ packingCompletedAt: "desc" }, { createdAt: "desc" }],
         })
       );
     });

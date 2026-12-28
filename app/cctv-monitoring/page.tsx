@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/Select";
 import { can, primaryRole } from "@/lib/auth/roles";
 import { getCurrentRole } from "@/lib/auth/session";
 import { listCctvDetectionsPaginated, getCctvStats } from "@/lib/cctv/store";
+import { CctvCameraStatus } from "@/components/cctv/CctvCameraStatus";
 import { CctvStatsCards } from "@/components/cctv/CctvStatsCards";
 import { CctvDetectionsTable } from "@/components/cctv/CctvDetectionsTable";
 import { CctvAnnouncePanel } from "@/components/cctv/CctvAnnouncePanel";
@@ -97,6 +98,8 @@ export default async function CctvMonitoringPage({ searchParams }: Props) {
 
         <div className="flex flex-wrap items-center gap-2">
           {cctvWebUrl ? (
+          <>
+          <span className="text-xs text-slate-600">Login web CCTV berbeda dari login MKR.</span>
           <a
             href={cctvWebUrl}
             target="_blank"
@@ -106,12 +109,14 @@ export default async function CctvMonitoringPage({ searchParams }: Props) {
             <span>Buka Web CCTV SLM</span>
             <span className="text-slate-400">↗</span>
           </a>
+          </>
           ) : null}
         </div>
       </div>
 
       {/* Kartu Ringkasan & KPI */}
       <CctvStatsCards stats={stats} />
+      <CctvCameraStatus liveSystem={stats.liveSystem} />
 
       {role === "OWNER" && <CctvAnnouncePanel speakers={speakers} />}
 
@@ -149,7 +154,7 @@ export default async function CctvMonitoringPage({ searchParams }: Props) {
           Tipe Kejadian
           <Select name="eventType" defaultValue={eventType} className="mt-1">
             <option value="all">Semua Kejadian</option>
-            <option value="packing_completed">Selesai Packing (Packing Completed)</option>
+            <option value="packing_completed">Selesai Packing</option>
             <option value="anomaly">Anomali Jalur Meja</option>
             <option value="camera_offline">Kamera Offline</option>
             <option value="desk_empty">Meja Kosong (Desk Empty)</option>

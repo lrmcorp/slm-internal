@@ -71,6 +71,46 @@ export function getPackingDateCondition(range: { gte?: Date; lte?: Date }) {
   };
 }
 
+/**
+ * Satu arti "selesai packing" untuk kartu, dashboard, filter, dan laporan. Scan QR dicatat sebagai
+ * "invoice_captured" walau packing-nya selesai; "packing_completed" hanya dari kiriman jenis lama.
+ */
+export const PACKED_CONDITION = {
+  OR: [
+    { eventType: "packing_completed" },
+    { eventType: "invoice_captured", packingCompletedAt: { not: null } },
+    { eventType: "invoice_captured", salesRecord: { is: { doPackingStatus: "sudah" } } },
+  ],
+};
+
+type PackedKeyRow = {
+  id: string;
+  salesRecordId?: string | null;
+  invoiceNumber?: string | null;
+  packingCompletedAt?: Date | null;
+  createdAt: Date;
+};
+
+/** Satu baris per nota, terbaru dulu: satu paket bisa punya catatan QR dan catatan packing sekaligus. */
+export function onePerInvoice<T extends PackedKeyRow>(rows: T[]): T[] {
+  const time = (row: T) => new Date(row.packingCompletedAt || row.createdAt).getTime();
+  const seen = new Set<string>();
+  return [...rows].sort((a, b) => time(b) - time(a)).filter((row) => {
+    const key = row.salesRecordId || row.invoiceNumber || row.id;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+async function countPacked(range: { gte?: Date; lte?: Date }): Promise<number> {
+  const rows = await prisma.cctvDetectionLog.findMany({
+    where: { AND: [PACKED_CONDITION, getPackingDateCondition(range)] },
+    select: { id: true, salesRecordId: true, invoiceNumber: true, packingCompletedAt: true, createdAt: true },
+  });
+  return onePerInvoice(rows).length;
+}
+
 export function getActivityDateCondition(range: { gte?: Date; lte?: Date }) {
   return {
     OR: [
@@ -99,7 +139,9 @@ export async function listCctvDetectionsPaginated(filter: ListCctvFilter) {
 
   const where: any = {};
 
-  if (filter.eventType && filter.eventType !== "all") {
+  if (filter.eventType === "packing_completed") {
+    where.AND = [PACKED_CONDITION];
+  } else if (filter.eventType && filter.eventType !== "all") {
     where.eventType = filter.eventType;
   } else {
     where.eventType = { notIn: CCTV_SYSTEM_EVENT_TYPES };
@@ -176,20 +218,14 @@ export async function listCctvDetectionsPaginated(filter: ListCctvFilter) {
 
 export async function getCctvStats() {
   const todayRange = jakartaTodayRange();
-  const todayPackingCond = getPackingDateCondition(todayRange);
   const todayActivityCond = getActivityDateCondition(todayRange);
 
   const [totalToday, totalPackedToday, totalAnomaliesToday, byStoreRaw, byCameraRaw] =
     await Promise.all([
       prisma.cctvDetectionLog.count({
-        where: todayActivityCond,
+        where: { eventType: { notIn: CCTV_SYSTEM_EVENT_TYPES }, ...todayActivityCond },
       }),
-      prisma.cctvDetectionLog.count({
-        where: {
-          eventType: "packing_completed",
-          ...todayPackingCond,
-        },
-      }),
+      countPacked(todayRange),
       prisma.cctvDetectionLog.count({
         where: {
           eventType: { in: CCTV_ALERT_EVENT_TYPES },
@@ -304,9 +340,7 @@ export async function getCctvOutboundReport(filter: CctvOutboundReportFilter) {
   const pageSize = Math.max(5, Math.min(100, Number(filter.pageSize) || 20));
   const skip = (page - 1) * pageSize;
 
-  const where: any = {
-    eventType: "packing_completed",
-  };
+  const where: any = { AND: [PACKED_CONDITION] };
 
   if (filter.cameraName && filter.cameraName !== "all") {
     where.cameraName = { contains: filter.cameraName, mode: "insensitive" };
@@ -341,55 +375,48 @@ export async function getCctvOutboundReport(filter: CctvOutboundReportFilter) {
     ];
   }
 
-  const [items, total, allDetectedLogs] = await Promise.all([
-    prisma.cctvDetectionLog.findMany({
-      where,
-      orderBy: [{ packingCompletedAt: "desc" }, { createdAt: "desc" }],
-      skip,
-      take: pageSize,
-      include: {
-        salesRecord: {
-          select: {
-            id: true,
-            transactionNumber: true,
-            customerName: true,
-            customerLocation: true,
-            shippingMethod: true,
-            total: true,
-            doPackingStatus: true,
-            doShippingStatus: true,
-            items: {
-              select: {
-                id: true,
-                productRef: true,
-                productId: true,
-                manualProduct: true,
-                quantity: true,
-                unitSnapshot: true,
-              },
+  const allDetectedLogs = onePerInvoice(await prisma.cctvDetectionLog.findMany({
+    where,
+    select: {
+      id: true,
+      salesRecordId: true,
+      invoiceNumber: true,
+      packingCompletedAt: true,
+      createdAt: true,
+      cameraName: true,
+      salesRecord: { select: { items: { select: { quantity: true } } } },
+    },
+  }));
+  const total = allDetectedLogs.length;
+  const pageIds = allDetectedLogs.slice(skip, skip + pageSize).map((log) => log.id);
+  const pageRows = pageIds.length === 0 ? [] : await prisma.cctvDetectionLog.findMany({
+    where: { id: { in: pageIds } },
+    include: {
+      salesRecord: {
+        select: {
+          id: true,
+          transactionNumber: true,
+          customerName: true,
+          customerLocation: true,
+          shippingMethod: true,
+          total: true,
+          doPackingStatus: true,
+          doShippingStatus: true,
+          items: {
+            select: {
+              id: true,
+              productRef: true,
+              productId: true,
+              manualProduct: true,
+              quantity: true,
+              unitSnapshot: true,
             },
           },
         },
       },
-    }),
-    prisma.cctvDetectionLog.count({ where }),
-    prisma.cctvDetectionLog.findMany({
-      where,
-      select: {
-        id: true,
-        cameraName: true,
-        salesRecord: {
-          select: {
-            items: {
-              select: {
-                quantity: true,
-              },
-            },
-          },
-        },
-      },
-    }),
-  ]);
+    },
+  });
+  const items = pageRows.sort((a, b) => pageIds.indexOf(a.id) - pageIds.indexOf(b.id));
 
   let totalSkusDispatched = 0;
   const cameraCounts: Record<string, number> = {};
@@ -443,19 +470,13 @@ export async function getCctvOutboundReport(filter: CctvOutboundReportFilter) {
 
 export async function getCctvDashboardSummary() {
   const todayRange = jakartaTodayRange();
-  const todayPackingCond = getPackingDateCondition(todayRange);
   const todayActivityCond = getActivityDateCondition(todayRange);
 
   const [totalPackedToday, totalDetectionsToday, totalAnomaliesToday, recentPacked, liveSystem, capturedToday, recentCaptured] =
     await Promise.all([
+      countPacked(todayRange),
       prisma.cctvDetectionLog.count({
-        where: {
-          eventType: "packing_completed",
-          ...todayPackingCond,
-        },
-      }),
-      prisma.cctvDetectionLog.count({
-        where: todayActivityCond,
+        where: { eventType: { notIn: CCTV_SYSTEM_EVENT_TYPES }, ...todayActivityCond },
       }),
       prisma.cctvDetectionLog.count({
         where: {
@@ -512,18 +533,12 @@ export async function getCctvDashboardSummary() {
 
   const inProgressSeen = new Set<string>();
   const inProgress = capturedToday.filter((item) => {
-    if (item.salesRecord?.doPackingStatus === "sudah") return false;
+    if (item.packingCompletedAt || item.salesRecord?.doPackingStatus === "sudah") return false;
     const key = item.salesRecordId || item.invoiceNumber || item.id;
     if (inProgressSeen.has(key)) return false;
     inProgressSeen.add(key);
     return true;
   });
-  // Nota yang labelnya terbaca kamera hari ini dan DO-nya sudah dipacking. Kamera sekarang hanya mengirim
-  // "label terbaca"; event packing_completed lama tetap dihitung bila ada.
-  const packedTodayKeys = new Set<string>();
-  for (const item of capturedToday) {
-    if (item.salesRecord?.doPackingStatus === "sudah") packedTodayKeys.add(item.salesRecordId || item.invoiceNumber || item.id);
-  }
   const serializedInProgress = inProgress.slice(0, 5).map((item) => ({
     id: item.id,
     invoiceNumber: item.invoiceNumber,
@@ -572,7 +587,7 @@ export async function getCctvDashboardSummary() {
   for (const item of [...recentCaptured, ...recentPacked]) {
     const at = new Date((item.eventType === "packing_completed" ? item.packingCompletedAt : item.firstSeenAt) || item.createdAt);
     const sale = item.salesRecord as { doPackingStatus?: string | null } | null;
-    const packed = item.eventType === "packing_completed" || sale?.doPackingStatus === "sudah";
+    const packed = item.eventType === "packing_completed" || Boolean(item.packingCompletedAt) || sale?.doPackingStatus === "sudah";
     const key = item.salesRecordId || item.invoiceNumber || item.id;
     const current = activityByKey.get(key);
     if (!current || at > current.at) activityByKey.set(key, { item, at, packed: packed || Boolean(current?.packed) });
@@ -606,7 +621,7 @@ export async function getCctvDashboardSummary() {
 
   return {
     today: {
-      totalPacked: Math.max(totalPackedToday, packedTodayKeys.size),
+      totalPacked: totalPackedToday,
       totalDetections: totalDetectionsToday,
       totalAnomalies: totalAnomaliesToday,
       totalInProgress: inProgress.length,
@@ -732,7 +747,7 @@ export async function getCctvCamerasReport() {
       totalAllTime: g._count.id,
       totalToday: todayCountMap[g.cameraName] || 0,
       lastSeenAt: g._max.packingCompletedAt || g._max.createdAt,
-      isOnline: liveSystem?.cameras?.some((c) => c.name.toLowerCase() === g.cameraName.toLowerCase() && c.status === "online") ?? true,
+      isOnline: liveSystem?.cameras?.some((c) => c.name.toLowerCase() === g.cameraName.toLowerCase() && c.status === "online") ?? false,
     }));
 
   return {

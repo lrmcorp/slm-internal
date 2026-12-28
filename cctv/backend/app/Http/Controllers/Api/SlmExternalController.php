@@ -27,6 +27,7 @@ class SlmExternalController extends Controller
                 'fps' => $fps,
                 'detector_ready' => (bool) $cam->detector_ready,
                 'last_seen_at' => $cam->last_seen_at?->toIso8601String(),
+                'last_frame_at' => $cam->frame_at?->toIso8601String(),
                 'fresh' => $cam->frame_at?->gt(now()->subSeconds(20)) ?? false,
             ];
         });

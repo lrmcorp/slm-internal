@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Route;
 Route::get('/login', fn () => view('login'))->middleware('guest')->name('login');
 Route::post('/login', function (Request $request) {
     $data = $request->validate(['email' => 'required|email', 'password' => 'required|string']);
+    // Email di database bisa berhuruf besar; ketikan huruf kecil tetap diterima.
+    $data['email'] = User::whereRaw('lower(email) = ?', [strtolower($data['email'])])->value('email') ?? $data['email'];
     if (!Auth::attempt($data)) {
         return back()->withErrors(['email' => 'Email atau kata sandi tidak cocok.']);
     }
