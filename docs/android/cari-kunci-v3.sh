@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Wajib bash (bukan sh).
+if [ -z "${BASH_VERSION:-}" ]; then exec bash "$0" "$@"; fi
 # Cari kunci rilis Android SLM v3 di mesin ini, cocokkan sidik jarinya, lalu pasang di /root/android-keystore/slm/.
 # Aman dijalankan ulang. Kata sandi dan isi kunci tidak pernah dicetak.
 # Pakai:  curl -fsSL https://raw.githubusercontent.com/lrmcorp/slm-internal/main/docs/android/cari-kunci-v3.sh | sudo bash
@@ -18,7 +20,7 @@ if command -v keytool >/dev/null 2>&1; then
 elif command -v docker >/dev/null 2>&1; then
   echo "keytool tidak ada, memakai Docker (eclipse-temurin:17-jre)..."
   docker pull -q eclipse-temurin:17-jre >/dev/null
-  KT() { docker run --rm -i -e KSPASS -e KEYPASS -v /:/host:ro eclipse-temurin:17-jre keytool "$@"; }
+  KT() { docker run --rm -e KSPASS -e KEYPASS -v /:/host:ro eclipse-temurin:17-jre keytool "$@" </dev/null; }
   HOSTPREFIX=/host
 else
   echo "Butuh Java (keytool) atau Docker. Pasang salah satu: apt-get install -y openjdk-17-jre-headless"; exit 1
