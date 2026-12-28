@@ -111,6 +111,23 @@ jobs:
           docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -10 || true
           SELECT to_char("createdAt" AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD'), count(*) FROM "CctvDetectionLog" WHERE "createdAt" > now() - interval '7 days' GROUP BY 1 ORDER BY 1;
           SQL
+          echo "== Tailscale di VPS (tanpa nama perangkat)"
+          if command -v tailscale >/dev/null; then
+            tailscale status --json 2>/dev/null | python3 -c '
+          import json, sys
+          d = json.load(sys.stdin)
+          print("VPS:", d.get("BackendState"), "| tailnet terhubung:", bool(d.get("CurrentTailnet")))
+          peers = list((d.get("Peer") or {}).values())
+          print("perangkat lain:", len(peers), "| online:", sum(1 for p in peers if p.get("Online")))
+          target = [p for p in peers if "100.118.114.23" in (p.get("TailscaleIPs") or [])]
+          print("alamat PC toko (100.118.114.23):", ("ada, online" if target[0].get("Online") else "ada, OFFLINE, terakhir terlihat " + str(target[0].get("LastSeen", "?"))[:16]) if target else "TIDAK ADA di tailnet ini")
+          for p in peers:
+              if p.get("Online") and "100.118.114.23" not in (p.get("TailscaleIPs") or []):
+                  print("perangkat online lain:", (p.get("OS") or "?"), [ip for ip in p.get("TailscaleIPs", []) if "." in ip])
+          ' || echo "status tailscale tidak terbaca"
+          else
+            echo "tailscale tidak terpasang di VPS"
+          fi
           echo "== Versi kode di server"
           git -C /opt/slm log --oneline -1 2>/dev/null | cut -c1-60 || true
           REMOTE
