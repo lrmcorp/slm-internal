@@ -1166,6 +1166,20 @@ paths:
   /api/toko-bawah/invoices/{id}:
     patch:
       summary: Tandai invoice toko bawah sudah dicek manual.
+  /api/bank-notifications/ingest:
+    post:
+      summary: "Aplikasi Android SLM: kirim satu notifikasi aplikasi bank. Header Authorization Bearer <token HP>. Body {packageName,title,text,postedAt(ms)}. Hanya uang masuk bernominal yang disimpan; OTP/PIN ditolak."
+  /api/bank-notifications/devices:
+    get:
+      summary: "Owner: daftar HP penerima notifikasi bank."
+    post:
+      summary: "Owner: hubungkan HP. Body {name}. Token dikembalikan sekali untuk disimpan aplikasi Android."
+  /api/bank-notifications/devices/{id}:
+    delete:
+      summary: "Owner: cabut akses HP."
+  /api/bank-notifications/{id}:
+    post:
+      summary: "Owner: body {action:'match', sale:<id/nomor nota>} | {action:'ignore'} | {action:'reopen'}."
   /api/toko-bawah/shipments/{id}:
     patch:
       summary: Oke-kan surat jalan (sudah dicek), sekaligus menandai nota yang kurang kirim sudah diubah manual.

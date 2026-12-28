@@ -1795,3 +1795,41 @@ model TokoBawahPurchaseRequest {
   requests      TokoBawahRequest[]
   createdAt     DateTime           @default(now())
 }
+
+/// HP yang meneruskan notifikasi bank (aplikasi Android SLM). Token hanya disimpan sebagai hash.
+model BankNotificationDevice {
+  id            String             @id @default(cuid())
+  name          String
+  tokenHash     String             @unique
+  createdById   String
+  createdByName String
+  lastSeenAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime           @default(now())
+  notifications BankNotification[]
+}
+
+/// Notifikasi uang masuk dari aplikasi bank di HP. status: cocok | perlu_dicek | diabaikan.
+/// title/text dihapus setelah 90 hari; nominal, jam, dan nota pasangannya tetap.
+model BankNotification {
+  id               String                 @id @default(cuid())
+  deviceId         String
+  device           BankNotificationDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  packageName      String
+  title            String?
+  text             String?
+  postedAt         DateTime
+  amount           Decimal                @db.Decimal(18, 2)
+  direction        String
+  senderName       String?
+  dedupeKey        String                 @unique
+  status           String                 @default("perlu_dicek")
+  salesRecordId    String?
+  candidateSaleIds Json?
+  matchedByName    String?
+  matchedAt        DateTime?
+  createdAt        DateTime               @default(now())
+
+  @@index([status, postedAt])
+  @@index([salesRecordId])
+}

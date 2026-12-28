@@ -14,6 +14,7 @@ import android.print.PrintAttributes;
 import android.print.PrintDocumentAdapter;
 import android.print.PrintManager;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -35,6 +36,7 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
@@ -60,6 +62,8 @@ public class MainActivity extends AppCompatActivity {
     private ProgressBar progress;
     private View offline;
     private String baseHost;
+    /** Host halaman yang sedang tampil; jembatan notifikasi bank hanya menerima perintah dari domain aplikasi. */
+    private volatile String currentHost;
     private boolean mainFrameError;
 
     private ValueCallback<Uri[]> fileCallback;
@@ -191,6 +195,7 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                currentHost = url == null ? null : Uri.parse(url).getHost();
                 if (!documentStart) view.evaluateJavascript(BRIDGE_SCRIPT, null);
             }
 
@@ -382,6 +387,33 @@ public class MainActivity extends AppCompatActivity {
 
     /** Fungsi yang dipanggil dari halaman web. */
     private class Bridge {
+        /** Halaman Uang Masuk Bank (Owner) menyimpan token HP ini. Ditolak bila halaman bukan dari domain aplikasi. */
+        @JavascriptInterface
+        public boolean setBankToken(String token, String url, String packages) {
+            String host = currentHost;
+            if (host == null || baseHost == null || !host.equals(baseHost)) return false;
+            boolean ok = BankSender.link(MainActivity.this, token, url, packages, baseHost);
+            if (ok) BankSender.flush(MainActivity.this);
+            return ok;
+        }
+
+        @JavascriptInterface
+        public void openNotificationAccess() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (ActivityNotFoundException e) {
+                    Toast.makeText(MainActivity.this, "Buka Setelan > Notifikasi > Akses notifikasi, lalu izinkan SLM.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String bankStatus() {
+            boolean access = NotificationManagerCompat.getEnabledListenerPackages(MainActivity.this).contains(getPackageName());
+            return "{\"linked\":" + BankSender.isLinked(MainActivity.this) + ",\"access\":" + access + "}";
+        }
+
         @JavascriptInterface
         public void print(String title) {
             runOnUiThread(() -> {
@@ -459,5 +491,6 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        BankSender.flush(this);
     }
 }

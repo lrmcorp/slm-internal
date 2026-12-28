@@ -1,0 +1,131 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
+const button = "min-h-11 rounded-lg px-3 text-sm font-semibold focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 disabled:opacity-60";
+
+function useAction() {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function run(url: string, init: RequestInit) {
+    setBusy(true);
+    setError(null);
+    try {
+      const response = await fetch(url, init);
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok || json.success === false) throw new Error(json.message || "Gagal.");
+      router.refresh();
+      return json;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal.");
+      return null;
+    } finally {
+      setBusy(false);
+    }
+  }
+  return { busy, error, run };
+}
+
+const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+export type CandidateOption = { id: string; label: string };
+
+/** Pilih nota dari kandidat, ketik nomor nota, atau abaikan. */
+export function MatchControls({ id, candidates }: { id: string; candidates: CandidateOption[] }) {
+  const { busy, error, run } = useAction();
+  const [sale, setSale] = useState("");
+  const url = `/api/bank-notifications/${id}`;
+  return (
+    <div className="space-y-2">
+      {candidates.length > 0 && (
+        <ul className="space-y-2">
+          {candidates.map((c) => (
+            <li key={c.id}>
+              <button type="button" disabled={busy} onClick={() => run(url, post({ action: "match", sale: c.id }))} className={`${button} w-full border border-slate-300 bg-white text-left text-slate-900 hover:border-brand-600`}>
+                {c.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (sale.trim()) void run(url, post({ action: "match", sale })); }}>
+        <label className="sr-only" htmlFor={`nota-${id}`}>Nomor nota</label>
+        <input id={`nota-${id}`} value={sale} onChange={(e) => setSale(e.target.value)} placeholder="Nomor nota, mis. W-1228-001" autoComplete="off" className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm" />
+        <button type="submit" disabled={busy || !sale.trim()} className={`${button} bg-brand-700 text-white`}>Pasangkan</button>
+        <button type="button" disabled={busy} onClick={() => run(url, post({ action: "ignore" }))} className={`${button} border border-slate-300 bg-white text-slate-700`}>Bukan penjualan</button>
+      </form>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
+export function ReopenButton({ id, label }: { id: string; label: string }) {
+  const { busy, error, run } = useAction();
+  return (
+    <span className="inline-flex flex-col items-end">
+      <button type="button" disabled={busy} onClick={() => run(`/api/bank-notifications/${id}`, post({ action: "reopen" }))} className={`${button} border border-slate-300 bg-white text-slate-700`}>{label}</button>
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
+export function RevokeDeviceButton({ id, name }: { id: string; name: string }) {
+  const { busy, error, run } = useAction();
+  return (
+    <span className="inline-flex flex-col items-end">
+      <button type="button" disabled={busy} onClick={() => { if (window.confirm(`Cabut akses ${name}? Notifikasi dari HP itu tidak diterima lagi.`)) void run(`/api/bank-notifications/devices/${id}`, { method: "DELETE" }); }} className={`${button} border border-red-300 bg-white text-red-700`}>Cabut</button>
+      {error && <span role="alert" className="text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
+type AndroidBridge = {
+  setBankToken?: (token: string, url: string, packages: string) => void;
+  openNotificationAccess?: () => void;
+  bankStatus?: () => string;
+};
+
+/** Hanya tampil di aplikasi Android SLM 2.5 ke atas: hubungkan HP ini dan buka izin akses notifikasi. */
+export function LinkThisPhone() {
+  const { busy, error, run } = useAction();
+  const [name, setName] = useState("HP Owner");
+  const [done, setDone] = useState<string | null>(null);
+  const [bridge, setBridge] = useState<AndroidBridge | null>(null);
+  const [status, setStatus] = useState<{ linked?: boolean; access?: boolean }>({});
+  useEffect(() => {
+    const found = (window as unknown as { SLMAndroid?: AndroidBridge }).SLMAndroid;
+    if (!found?.setBankToken) return;
+    const read = () => { try { setStatus(JSON.parse(found.bankStatus?.() ?? "{}")); } catch { setStatus({}); } };
+    const timer = window.setTimeout(() => { setBridge(found); read(); }, 0);
+    // Setelah kembali dari layar izin Android, status diperbarui.
+    document.addEventListener("visibilitychange", read);
+    return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
+  }, []);
+  if (!bridge?.setBankToken) {
+    return <p className="text-sm text-slate-700">Buka halaman ini dari <strong>aplikasi Android SLM versi 2.5</strong> di HP yang menerima notifikasi myBCA, lalu tekan Hubungkan HP ini.</p>;
+  }
+  async function link() {
+    const json = await run("/api/bank-notifications/devices", post({ name }));
+    if (!json?.data?.token) return;
+    bridge!.setBankToken!(json.data.token, `${window.location.origin}/api/bank-notifications/ingest`, (json.data.packages as string[]).join(","));
+    setDone("HP terhubung. Sekarang izinkan akses notifikasi untuk SLM.");
+    bridge!.openNotificationAccess?.();
+  }
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-slate-800">
+        HP ini: {status.linked ? "terhubung" : "belum terhubung"} · Akses notifikasi: {status.access ? "diizinkan" : <strong className="text-red-700">belum diizinkan</strong>}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <label className="sr-only" htmlFor="nama-hp">Nama HP</label>
+        <input id="nama-hp" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm" />
+        <button type="button" disabled={busy || !name.trim()} onClick={link} className={`${button} bg-brand-700 text-white`}>{status.linked ? "Hubungkan ulang" : "Hubungkan HP ini"}</button>
+        {status.linked && !status.access && <button type="button" onClick={() => bridge.openNotificationAccess?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>Buka izin notifikasi</button>}
+      </div>
+      {done && <p role="status" className="text-sm text-emerald-800">{done}</p>}
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
