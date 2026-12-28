@@ -102,6 +102,9 @@ jobs:
           print("sync:", r.status_code, r.text[:300].replace(os.environ.get("CCTV_INGEST_TOKEN", "x") or "x", "***"))
           ' 2>&1 | tail -3 || true
           docker exec cctvslm-web-1 sh -c "cat storage/logs/laravel-\$(date +%Y-%m-%d).log 2>/dev/null" | grep -E "\.(ERROR|CRITICAL)" | sed -E 's/^\[[^]]*\] //' | cut -c1-220 | sort | uniq -c | sort -rn | head -6 || true
+          echo "== Migrasi CCTV (web)"
+          docker exec cctvslm-web-1 sh -c 'ls database/migrations | tail -3; php artisan migrate:status 2>&1 | tail -5' || true
+          docker logs cctvslm-web-1 2>&1 | grep -E "Menyiapkan|Migrat|DONE|FAIL|siap melayani|Nothing to migrate" | head -12 | cut -c1-160 || true
           echo "== MKR: label QR CCTV per hari (7 hari, jumlah saja)"
           docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -10 || true
           SELECT to_char("createdAt" AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD'), count(*) FROM "CctvDetectionLog" WHERE "createdAt" > now() - interval '7 days' GROUP BY 1 ORDER BY 1;
