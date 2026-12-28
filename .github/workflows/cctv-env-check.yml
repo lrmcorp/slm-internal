@@ -78,6 +78,22 @@ jobs:
           docker logs --since 30m cctvslm-vision-1 2>&1 | grep "\[QR 5 menit\]" | tail -6 | cut -c1-200 || true
           echo "invoice terbaca 24 jam: $(docker logs --since 24h cctvslm-vision-1 2>&1 | grep -c 'QR Code invoice SLM terbaca' || true)"
           docker logs --since 30m cctvslm-vision-1 2>&1 | grep -iE "error|traceback|exception" | grep -viE "rtsp://|token|password|Customer=" | tail -5 || true
+          today_utc=$(TZ=Asia/Jakarta date -d 'today 00:00' -u +%Y-%m-%dT%H:%M:%S)
+          echo "== Sejak 00.00 WIB hari ini: scan QR"
+          docker logs --since "$today_utc" cctvslm-vision-1 2>&1 | grep "\[QR 5 menit\]" | awk '{for(i=1;i<=NF;i++){if($i=="dipindai,")d+=$(i-2); if($i=="terbaca")t+=$(i+1); if($i=="invoice")v+=$(i+1)}} END {print "frame dipindai " d+0 " | terbaca " t+0 " | berisi invoice " v+0 " (" NR " ringkasan 5 menit)"}' || true
+          echo "invoice SLM terbaca sejak pagi: $(docker logs --since "$today_utc" cctvslm-vision-1 2>&1 | grep -c 'QR Code invoice SLM terbaca' || true)"
+          echo "== Sejak 00.00 WIB: CPU people (3 kali ukur, jeda 5 detik)"
+          for i in 1 2 3; do docker stats --no-stream --format '{{.Name}} | CPU {{.CPUPerc}} | RAM {{.MemUsage}}' cctvslm-people-1 2>/dev/null; sleep 5; done
+          docker logs --since "$today_utc" cctvslm-people-1 2>&1 | grep -cE "WARNING|ERROR" | sed 's/^/peringatan\/error people sejak pagi: /' || true
+          docker logs --since "$today_utc" cctvslm-people-1 2>&1 | grep -E "WARNING|ERROR" | sed -E 's/^[0-9-]+ [0-9:,]+ //' | sort | uniq -c | sort -rn | head -5 || true
+          echo "== Laporan otomatis cctv:people-daily hari ini (tanpa isi laporan)"
+          docker logs --since "$today_utc" cctvslm-worker-1 2>&1 | grep -E "people-daily|cctv_people_" | grep -viE "token" | cut -c1-160 | tail -8 || true
+          docker exec cctvslm-worker-1 sh -c "cat storage/logs/laravel-\$(date +%Y-%m-%d).log 2>/dev/null" | grep -E "people_daily_report|cctv_people_" | sed -E 's/ - \{.*//' | cut -c1-200 | tail -8 || true
+          echo "== MKR: notifikasi ke HP Owner"
+          docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -5 || true
+          SELECT 'HP Owner terdaftar', count(*), to_char(max(p."lastSentAt") AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI'), max(p."failureCount") FROM "PushSubscription" p JOIN "User" u ON u.id = p."userId" WHERE u.role = 'OWNER';
+          SQL
+          docker logs --since "$today_utc" slm-app 2>&1 | grep -E "\[push\] laporan staf CCTV|\[cctv\] nota untuk laporan" | cut -c1-160 | tail -5 || true
           echo "== Versi kode di server"
           git -C /opt/slm log --oneline -1 2>/dev/null | cut -c1-60 || true
           REMOTE
