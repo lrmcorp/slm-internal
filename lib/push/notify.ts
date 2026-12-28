@@ -322,7 +322,29 @@ export function paymentVerifiedMessage(input: { transactionNumber?: string | nul
   return { title: "Sudah dibayar", body: `${parts.join(" - ")} - transfer terverifikasi` };
 }
 
-/** Kabari Admin dan tim packing bahwa transfer nota ini sudah masuk. Tidak pernah melempar error. */
+/** Tim packing: "Siap dikirim", isi: "<no nota> - <customer> - dikonfirmasi Admin". Tanpa nominal. */
+export function readyToShipMessage(input: { transactionNumber?: string | null; customerName: string }) {
+  const parts = [input.transactionNumber?.trim(), input.customerName.trim() || "Customer"].filter(Boolean);
+  return { title: "Siap dikirim", body: `${parts.join(" - ")} - sudah dibayar, dikonfirmasi Admin` };
+}
+
+/** Admin mengonfirmasi pembayaran: kabari tim packing. Tidak pernah melempar error. */
+export async function notifyReadyToShip(saleIds: string[]) {
+  if (!pushConfig().enabled || !saleIds.length) return;
+  try {
+    const sales = await prisma.salesRecord.findMany({
+      where: { id: { in: saleIds }, isTestTransaction: false, approvalStatus: { not: "cancelled" } },
+      select: { id: true, transactionNumber: true, customerName: true },
+    });
+    for (const sale of sales) {
+      await sendPushToRoles(PUSH_AUDIENCE.readyToShip, { ...readyToShipMessage(sale), url: "/delivery-orders/siap-dikirim", tag: `kirim-${sale.id}` });
+    }
+  } catch (error) {
+    console.error("[push] notifikasi siap dikirim gagal:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Transfer nota sudah masuk: kabari Admin untuk dikonfirmasi. Tidak pernah melempar error. */
 export async function notifyPaymentVerified(saleId: string) {
   if (!pushConfig().enabled) return;
   try {
@@ -331,11 +353,7 @@ export async function notifyPaymentVerified(saleId: string) {
       select: { transactionNumber: true, customerName: true, isTestTransaction: true, approvalStatus: true },
     });
     if (!sale || sale.isTestTransaction || sale.approvalStatus === "cancelled") return;
-    await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, {
-      ...paymentVerifiedMessage(sale),
-      url: "/sudah-dibayar",
-      tag: `bayar-${saleId}`,
-    });
+    await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, { ...paymentVerifiedMessage(sale), url: "/sudah-dibayar", tag: `bayar-${saleId}` });
   } catch (error) {
     console.error("[push] notifikasi uang masuk gagal:", error instanceof Error ? error.message : error);
   }

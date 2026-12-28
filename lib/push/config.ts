@@ -33,5 +33,6 @@ export const PUSH_AUDIENCE = {
   cctvAlert: ["OWNER"],
   productApproval: ["OWNER"],
   deliveryOrderBacklog: ["OWNER"],
-  paymentVerified: ["ADMIN", "DELIVERY_DRIVER"],
+  paymentVerified: ["ADMIN"],
+  readyToShip: ["DELIVERY_DRIVER"],
 } as const;

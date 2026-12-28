@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { getCurrentUser } from "@/lib/auth/session";
-import { can, hasRole } from "@/lib/auth/roles";
+import { hasRole } from "@/lib/auth/roles";
 import { formatCurrency } from "@/lib/currency";
 import { listPaid, rematchOpen, type PaidRow } from "@/lib/bankNotifications/store";
 import { ConfirmPaidButton } from "@/components/bankNotifications/BankNotificationActions";
@@ -42,7 +42,7 @@ const TIME = new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digi
 export default async function SudahDibayarPage({ searchParams }: Props) {
   const user = await getCurrentUser();
   if (user.id === "unauthenticated") redirect("/login");
-  if (!can(user, "do.view")) redirect("/no-access");
+  if (!hasRole(user, "ADMIN") && user.role !== "OWNER") redirect("/no-access");
   const all = (await searchParams).tab === "semua";
   const canConfirm = hasRole(user, "ADMIN") || user.role === "OWNER";
   await rematchOpen().catch(() => undefined);

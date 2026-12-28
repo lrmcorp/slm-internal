@@ -25,7 +25,7 @@ const PROTECTED: Array<{ path: string; permission: Parameters<typeof can>[1] | P
   { path: "/barang", permission: "stock.view" },
   { path: "/stok-barang", permission: "stock.view" },
   { path: "/delivery-orders", permission: "do.view" },
-  { path: "/sudah-dibayar", permission: "do.view" },
+  { path: "/sudah-dibayar", permission: "penjualan.create" },
   { path: "/sdm", permission: "sdm.view" },
   { path: "/akuntansi/coa", permission: "accounting.coa.manage" },
   { path: "/akuntansi", permission: "accounting.view" },

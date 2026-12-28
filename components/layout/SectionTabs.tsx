@@ -5,9 +5,10 @@ import { usePathname } from "next/navigation";
 import type { RoleSubject } from "@/lib/auth/roles";
 import { useBrand } from "@/components/brand/BrandProvider";
 import { activeNavSection, visibleNavSections } from "./navigation";
+import type { NavBadges } from "@/lib/layout/navBadges";
 
 /** Tab halaman di dalam modul yang sedang dibuka; tidak tampil untuk modul satu halaman. */
-export function SectionTabs({ role }: { role: RoleSubject }) {
+export function SectionTabs({ role, badges = {} }: { role: RoleSubject; badges?: NavBadges }) {
   const pathname = usePathname();
   const brand = useBrand();
   const sections = visibleNavSections(role, { cctv: brand.cctvEnabled, deliveryOrders: brand.deliveryOrdersEnabled }).flatMap((g) => g.sections);
@@ -28,6 +29,12 @@ export function SectionTabs({ role }: { role: RoleSubject }) {
                 }`}
               >
                 {link.label}
+                {badges[`tab:${link.href}`]?.count ? (
+                  <span title={badges[`tab:${link.href}`]!.title} className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-rose-600 px-1.5 text-xs font-bold tabular-nums text-white">
+                    {badges[`tab:${link.href}`]!.count}
+                    <span className="sr-only"> ({badges[`tab:${link.href}`]!.title})</span>
+                  </span>
+                ) : null}
               </Link>
             </li>
           );

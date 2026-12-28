@@ -344,4 +344,41 @@ export async function confirmPaid(saleIds: string[], actor: Actor) {
     data: { confirmedAt: new Date(), confirmedByName: actor.name },
   });
   if (!result.count) throw new BankNotificationError("Nota ini tidak ada di daftar Sudah Dibayar atau sudah dikonfirmasi.", 404);
+  void import("@/lib/push/notify").then((m) => m.notifyReadyToShip(saleIds)).catch(() => undefined);
+}
+
+// ---------- Siap dikirim (tim packing, tanpa nominal) ----------
+
+const openDo = { deliveryOrder: { is: { status: { not: "selesai" } } } };
+
+async function confirmedRecent() {
+  const all = await verifiedRecent(false);
+  return new Map(Array.from(all).filter(([, v]) => v.confirmedAt));
+}
+
+/** Sudah dibayar, sudah dikonfirmasi Admin, DO belum selesai. Hilang sendiri setelah DO selesai. */
+export async function listShippable(): Promise<PaidRow[]> {
+  const verified = await confirmedRecent();
+  if (!verified.size) return [];
+  const sales = await prisma.salesRecord.findMany({
+    where: { id: { in: Array.from(verified.keys()) }, ...liveSale, ...openDo },
+    select: { id: true, transactionNumber: true, customerName: true, deliveryOrder: { select: { id: true, status: true, packingStatus: true } } },
+  });
+  return sales
+    .map((sale) => {
+      const v = verified.get(sale.id)!;
+      return {
+        saleId: sale.id, transactionNumber: sale.transactionNumber, customerName: sale.customerName,
+        verifiedAt: v.at.toISOString(), dayKey: new Date(v.at.getTime() + 7 * 3600_000).toISOString().slice(0, 10),
+        amount: 0, confirmedAt: v.confirmedAt?.toISOString() ?? null, confirmedByName: v.confirmedByName,
+        deliveryOrderId: sale.deliveryOrder?.id ?? null, doStatus: sale.deliveryOrder?.status ?? null, packingStatus: sale.deliveryOrder?.packingStatus ?? null,
+      };
+    })
+    .sort((a, b) => a.verifiedAt.localeCompare(b.verifiedAt));
+}
+
+export async function countShippable() {
+  const verified = await confirmedRecent();
+  if (!verified.size) return 0;
+  return prisma.salesRecord.count({ where: { id: { in: Array.from(verified.keys()) }, ...liveSale, ...openDo } });
 }
