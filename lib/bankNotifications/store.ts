@@ -25,16 +25,48 @@ export class BankNotificationError extends Error {
 export async function createDevice(name: string, actor: Actor) {
   const token = randomBytes(32).toString("base64url");
   const device = await prisma.bankNotificationDevice.create({
-    data: { name: name.trim().slice(0, 80) || "HP", tokenHash: hash(token), createdById: actor.id, createdByName: actor.name },
+    data: { name: name.trim().slice(0, 80) || "HP", tokenHash: hash(token), pairedAt: new Date(), createdById: actor.id, createdByName: actor.name },
   });
   return { id: device.id, name: device.name, token };
 }
 
+const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const PAIRING_MINUTES = 15;
+const normalizeCode = (code: string) => code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+
+/** Owner: kode sekali pakai untuk HP penerima yang tidak login ke SLM. */
+export async function createPairingCode(name: string, actor: Actor) {
+  const bytes = randomBytes(10);
+  const code = Array.from(bytes, (b) => PAIRING_ALPHABET[b % PAIRING_ALPHABET.length]).join("");
+  const expiresAt = new Date(Date.now() + PAIRING_MINUTES * 60_000);
+  await prisma.bankNotificationDevice.create({
+    data: { name: name.trim().slice(0, 80) || "HP", pairingCodeHash: hash(code), pairingExpiresAt: expiresAt, createdById: actor.id, createdByName: actor.name },
+  });
+  return { code: `${code.slice(0, 5)}-${code.slice(5)}`, expiresAt: expiresAt.toISOString() };
+}
+
+/** HP penerima menukar kode dengan token. Kode langsung hangus setelah dipakai. */
+export async function redeemPairingCode(code: string) {
+  const clean = normalizeCode(code);
+  if (clean.length !== 10) throw new BankNotificationError("Kode harus 10 huruf/angka.", 400);
+  const device = await prisma.bankNotificationDevice.findFirst({
+    where: { pairingCodeHash: hash(clean), revokedAt: null, pairedAt: null, pairingExpiresAt: { gt: new Date() } },
+  });
+  if (!device) throw new BankNotificationError("Kode salah, sudah dipakai, atau sudah lewat 15 menit. Buat kode baru di halaman Uang Masuk Bank.", 404);
+  const token = randomBytes(32).toString("base64url");
+  const claimed = await prisma.bankNotificationDevice.updateMany({
+    where: { id: device.id, pairedAt: null },
+    data: { tokenHash: hash(token), pairingCodeHash: null, pairingExpiresAt: null, pairedAt: new Date() },
+  });
+  if (!claimed.count) throw new BankNotificationError("Kode sudah dipakai.", 409);
+  return { name: device.name, token };
+}
+
 export async function listDevices() {
   return prisma.bankNotificationDevice.findMany({
-    where: { revokedAt: null },
+    where: { revokedAt: null, OR: [{ pairedAt: { not: null } }, { pairingExpiresAt: { gt: new Date() } }] },
     orderBy: { createdAt: "desc" },
-    select: { id: true, name: true, createdByName: true, createdAt: true, lastSeenAt: true },
+    select: { id: true, name: true, createdByName: true, createdAt: true, lastSeenAt: true, pairedAt: true, pairingExpiresAt: true },
   });
 }
 
@@ -45,7 +77,7 @@ export async function revokeDevice(id: string) {
 
 export async function deviceForToken(token: string | null) {
   if (!token || token.length < 20) return null;
-  return prisma.bankNotificationDevice.findFirst({ where: { tokenHash: hash(token), revokedAt: null } });
+  return prisma.bankNotificationDevice.findFirst({ where: { tokenHash: hash(token), revokedAt: null, pairedAt: { not: null } } });
 }
 
 // ---------- Terima notifikasi ----------
