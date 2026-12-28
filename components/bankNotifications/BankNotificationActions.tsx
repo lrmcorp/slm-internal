@@ -125,10 +125,12 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
             <input id="nama-hp" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm" />
           </>
         )}
-        <button type="button" disabled={busy || !name.trim()} onClick={link} className={`${button} bg-brand-700 text-white`}>{status.linked ? "Hubungkan ulang" : "Hubungkan HP ini"}</button>
+        {!(status.linked && status.access) && <button type="button" disabled={busy || !name.trim()} onClick={link} className={`${button} bg-brand-700 text-white`}>{status.linked ? "Hubungkan ulang" : "Hubungkan HP ini"}</button>}
         {status.linked && !status.access && <button type="button" onClick={() => bridge.openNotificationAccess?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>Buka izin notifikasi</button>}
       </div>
-      {done && <p role="status" className="text-sm text-emerald-800">{done}</p>}
+      {status.linked && status.access ? (
+        <p role="status" className="text-sm font-semibold text-emerald-800">Siap. Notifikasi uang masuk myBCA akan diteruskan otomatis.</p>
+      ) : done && <p role="status" className="text-sm text-emerald-800">{done}</p>}
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
     </div>
   );
