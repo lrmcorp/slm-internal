@@ -144,7 +144,13 @@ async function autoMatch(id: string) {
       ? { status: "cocok", salesRecordId: candidates[0], candidateSaleIds: candidates, matchedByName: "Otomatis", matchedAt: new Date() }
       : { candidateSaleIds: candidates },
   });
+  if (sure) announceVerified(candidates[0]);
   return sure ? "cocok" : "perlu_dicek";
+}
+
+/** Push ke Admin dan packing; dijalankan di belakang supaya pencatatan notifikasi tidak menunggu. */
+function announceVerified(saleId: string) {
+  void import("@/lib/push/notify").then((m) => m.notifyPaymentVerified(saleId)).catch(() => undefined);
 }
 
 /** Nota sering dibuat setelah uang masuk: notifikasi 2 hari terakhir yang belum cocok dicoba lagi. */
@@ -171,6 +177,7 @@ export async function matchToSale(id: string, saleRef: string, actor: Actor) {
     data: { status: "cocok", salesRecordId: sale.id, matchedByName: actor.name, matchedAt: new Date() },
   });
   if (!result.count) throw new BankNotificationError("Notifikasi tidak ditemukan.", 404);
+  announceVerified(sale.id);
 }
 
 export async function ignoreNotification(id: string, actor: Actor) {
@@ -249,4 +256,76 @@ export async function countNeedsCheck() {
 export async function bankMatchForSale(saleId: string) {
   const row = await prisma.bankNotification.findFirst({ where: { salesRecordId: saleId, status: "cocok" }, orderBy: { postedAt: "desc" } });
   return row ? { appLabel: bankAppLabel(row.packageName), postedAt: row.postedAt.toISOString(), amount: num(row.amount), matchedByName: row.matchedByName } : null;
+}
+
+// ---------- Siap dikirim (Admin & packing, tanpa nominal) ----------
+
+/** Nota yang transfernya sudah cocok dengan uang masuk bank. */
+export async function verifiedSaleIds(saleIds: string[]): Promise<Set<string>> {
+  if (!saleIds.length) return new Set();
+  const rows = await prisma.bankNotification.findMany({ where: { status: "cocok", salesRecordId: { in: saleIds } }, select: { salesRecordId: true } });
+  return new Set(rows.map((r) => r.salesRecordId!).filter(Boolean));
+}
+
+const READY_DAYS = 14;
+const openDoWhere = { deliveryOrder: { is: { status: { not: "selesai" } } } };
+
+export type ReadyToShipRow = {
+  saleId: string;
+  transactionNumber: string | null;
+  customerName: string;
+  verifiedAt: string;
+  dayKey: string;
+  deliveryOrderId: string | null;
+  doStatus: string | null;
+  packingStatus: string | null;
+  shippingStatus: string | null;
+};
+
+async function verifiedRecent() {
+  const rows = await prisma.bankNotification.findMany({
+    where: { status: "cocok", salesRecordId: { not: null }, matchedAt: { gt: new Date(Date.now() - READY_DAYS * 86_400_000) } },
+    orderBy: { matchedAt: "desc" },
+    take: 500,
+    select: { salesRecordId: true, matchedAt: true, postedAt: true },
+  });
+  const byId = new Map<string, Date>();
+  for (const r of rows) if (!byId.has(r.salesRecordId!)) byId.set(r.salesRecordId!, r.matchedAt ?? r.postedAt);
+  return byId;
+}
+
+/** Nota terverifikasi 14 hari terakhir. `onlyOpen`: hanya yang DO-nya belum selesai. */
+export async function listReadyToShip(onlyOpen: boolean): Promise<ReadyToShipRow[]> {
+  const verified = await verifiedRecent();
+  if (!verified.size) return [];
+  const sales = await prisma.salesRecord.findMany({
+    where: { id: { in: Array.from(verified.keys()) }, approvalStatus: { notIn: ["cancelled", "rejected"] }, ...(onlyOpen ? openDoWhere : {}) },
+    select: {
+      id: true, transactionNumber: true, customerName: true,
+      deliveryOrder: { select: { id: true, status: true, packingStatus: true, shippingStatus: true } },
+    },
+  });
+  return sales
+    .map((sale) => {
+      const at = verified.get(sale.id)!;
+      return {
+        saleId: sale.id,
+        transactionNumber: sale.transactionNumber,
+        customerName: sale.customerName,
+        verifiedAt: at.toISOString(),
+        dayKey: new Date(at.getTime() + 7 * 3600_000).toISOString().slice(0, 10),
+        deliveryOrderId: sale.deliveryOrder?.id ?? null,
+        doStatus: sale.deliveryOrder?.status ?? null,
+        packingStatus: sale.deliveryOrder?.packingStatus ?? null,
+        shippingStatus: sale.deliveryOrder?.shippingStatus ?? null,
+      };
+    })
+    .sort((a, b) => b.verifiedAt.localeCompare(a.verifiedAt));
+}
+
+/** Angka di menu Siap Dikirim: sudah dibayar, DO belum selesai. */
+export async function countReadyToShip() {
+  const verified = await verifiedRecent();
+  if (!verified.size) return 0;
+  return prisma.salesRecord.count({ where: { id: { in: Array.from(verified.keys()) }, approvalStatus: { notIn: ["cancelled", "rejected"] }, ...openDoWhere } });
 }

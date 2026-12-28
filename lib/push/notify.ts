@@ -315,3 +315,28 @@ export async function announceOnCctv(text: string, channels?: number[], report?:
     return `CCTV tidak terjangkau: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
+
+/** "Uang masuk terverifikasi", isi: "<no nota> - <customer> - barang bisa dikirim". Tanpa nominal. */
+export function paymentVerifiedMessage(input: { transactionNumber?: string | null; customerName: string }) {
+  const parts = [input.transactionNumber?.trim(), input.customerName.trim() || "Customer"].filter(Boolean);
+  return { title: "Uang masuk terverifikasi", body: `${parts.join(" - ")} - barang bisa dikirim` };
+}
+
+/** Kabari Admin dan tim packing bahwa transfer nota ini sudah masuk. Tidak pernah melempar error. */
+export async function notifyPaymentVerified(saleId: string) {
+  if (!pushConfig().enabled) return;
+  try {
+    const sale = await prisma.salesRecord.findUnique({
+      where: { id: saleId },
+      select: { transactionNumber: true, customerName: true, isTestTransaction: true, approvalStatus: true },
+    });
+    if (!sale || sale.isTestTransaction || sale.approvalStatus === "cancelled") return;
+    await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, {
+      ...paymentVerifiedMessage(sale),
+      url: "/siap-dikirim",
+      tag: `bayar-${saleId}`,
+    });
+  } catch (error) {
+    console.error("[push] notifikasi uang masuk gagal:", error instanceof Error ? error.message : error);
+  }
+}

@@ -96,6 +96,13 @@ export const NAV_LINKS: NavLink[] = [
     hideForRoles: ["ADMIN"],
   },
   {
+    href: "/siap-dikirim",
+    label: "Siap Dikirim",
+    icon: "✓",
+    permission: "do.view",
+    category: "OPERASIONAL & TRANSAKSI",
+  },
+  {
     href: "/delivery-orders",
     label: "Delivery Order (DO)",
     icon: "⛟",
@@ -613,6 +620,7 @@ export const NAV_SECTIONS: NavSection[] = [
   { id: "po", label: "Daftar PO", group: "Penjualan & Kas", hrefs: ["/penjualan/po"] },
   { id: "toko-bawah", label: "Toko Bawah", group: "Penjualan & Kas", hrefs: ["/penjualan/toko-bawah"] },
   { id: "izin-cetak", label: "Izin Cetak", group: "Penjualan & Kas", hrefs: ["/penjualan/izin-cetak"] },
+  { id: "siap-dikirim", label: "Siap Dikirim", group: "Penjualan & Kas", hrefs: ["/siap-dikirim"] },
   { id: "do", label: "Delivery Order", group: "Penjualan & Kas", hrefs: ["/delivery-orders"] },
   { id: "tempo", label: "Tempo & Piutang", group: "Penjualan & Kas", hrefs: ["/tempo"] },
   { id: "pengeluaran", label: "Pengeluaran", group: "Penjualan & Kas", hrefs: ["/pengeluaran", "/pengeluaran/input", "/pengeluaran/cepat", "/kas-bank", "/uang-masuk"], home: "/pengeluaran",

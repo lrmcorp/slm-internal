@@ -57,3 +57,4 @@ describe("pencocokan", () => {
     expect(expectedTransferAmount(sale("t", 0, { paymentMethod: "Tempo", total: 900000, initialPaymentAmount: 300000, initialPaymentMethod: "TF" }))).toBe(300000);
   });
 });
+
