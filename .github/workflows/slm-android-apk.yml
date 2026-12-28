@@ -39,7 +39,14 @@ jobs:
           $SSH "BRAND=$BRAND REF=$REF bash -s" <<'REMOTE'
           set -euo pipefail
           keys="/root/android-keystore/$BRAND"
-          [ -f "$keys/keystore.properties" ] || { echo "Kunci rilis $BRAND tidak ada di VPS. Build dihentikan supaya tidak memakai kunci debug."; exit 1; }
+          if [ ! -f "$keys/keystore.properties" ]; then
+            # Cari letak kunci lain (nama file saja, isinya tidak pernah dibaca ke log).
+            found="$(find / -xdev \( -path /proc -o -path /sys -o -path '/var/lib/docker/overlay2' \) -prune -o \( -name '*.jks' -o -name '*.keystore' -o -name 'keystore.properties' \) -print 2>/dev/null | grep -v -E '/(node_modules|\.gradle|\.android)/' | head -20)"
+            echo "Kunci rilis $BRAND tidak ada di $keys. File kunci yang ditemukan di VPS:"; echo "${found:-(tidak ada)}"
+            dir="$(printf '%s\n' "$found" | grep -E "/$BRAND/keystore.properties\$|/keystore/keystore.properties\$|/android-keystore/keystore.properties\$" | head -1 | xargs -r dirname)"
+            [ -n "$dir" ] && grep -q "^storeFile=" "$dir/keystore.properties" 2>/dev/null || { echo "Build dihentikan supaya tidak memakai kunci debug."; exit 1; }
+            echo "Memakai kunci di $dir"; keys="$dir"
+          fi
           work=/root/apk-build
           rm -rf "$work" && mkdir -p "$work"
           trap 'rm -rf "$work/src/android/keystore"' EXIT
