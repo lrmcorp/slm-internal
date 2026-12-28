@@ -17,6 +17,7 @@ enum Role {
   VIEWER
   GUDANG
   TOKO_BAWAH
+  HP_BANK
 }
 
 enum ApprovalStatus {
@@ -1799,12 +1800,8 @@ model TokoBawahPurchaseRequest {
 /// HP yang meneruskan notifikasi bank (aplikasi Android SLM). Token hanya disimpan sebagai hash.
 model BankNotificationDevice {
   id            String             @id @default(cuid())
-  name             String
-  tokenHash        String?            @unique
-  /// Kode sekali pakai untuk HP tanpa login; berlaku 15 menit.
-  pairingCodeHash  String?            @unique
-  pairingExpiresAt DateTime?
-  pairedAt         DateTime?
+  name          String
+  tokenHash     String             @unique
   createdById   String
   createdByName String
   lastSeenAt    DateTime?

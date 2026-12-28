@@ -92,6 +92,7 @@ export default async function UangMasukPage({ searchParams }: Props) {
             ))}
           </ul>
         )}
+        <p className="text-sm text-slate-700">Supaya aman kalau HP hilang: buat akun dengan role <strong>HP Notifikasi Bank</strong> di Pengaturan → Pengguna, login dengan akun itu di HP penerima, lalu tekan Hubungkan HP ini. Akun itu tidak bisa membuka data apa pun.</p>
         <p className="text-xs text-slate-600">Yang dikirim HP hanya notifikasi myBCA dan BCA mobile yang berisi nominal Rp. Notifikasi berisi OTP, PIN, atau kata sandi tidak pernah dikirim. Teks asli dihapus otomatis setelah 90 hari.</p>
       </section>
     </main>

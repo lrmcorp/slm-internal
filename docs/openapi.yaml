@@ -1169,6 +1169,9 @@ paths:
   /api/bank-notifications/ingest:
     post:
       summary: "Aplikasi Android SLM: kirim satu notifikasi aplikasi bank. Header Authorization Bearer <token HP>. Body {packageName,title,text,postedAt(ms)}. Hanya uang masuk bernominal yang disimpan; OTP/PIN ditolak."
+  /api/bank-notifications/self-link:
+    post:
+      summary: "Akun HP Notifikasi Bank (atau Owner): hubungkan HP yang sedang dipakai. Mengembalikan token kirim-saja sekali."
   /api/bank-notifications/devices:
     get:
       summary: "Owner: daftar HP penerima notifikasi bank."

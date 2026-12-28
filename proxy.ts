@@ -80,6 +80,16 @@ function withOwnerSessionRenewed(request: NextRequest, response: NextResponse) {
 
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  // HP Notifikasi Bank hanya boleh membuka /hp-bank dan API untuk menghubungkan dirinya; tidak ada data lain.
+  if (readRoleSafely(request) === "HP_BANK") {
+    if (pathname.startsWith("/api/")) {
+      if (!pathname.startsWith("/api/auth/") && pathname !== "/api/bank-notifications/self-link" && pathname !== "/api/bank-notifications/ingest") {
+        return NextResponse.json({ success: false, message: "Akun HP Notifikasi Bank hanya bisa membuka halaman HP bank.", code: "FORBIDDEN" }, { status: 403 });
+      }
+    } else if (pathname !== "/hp-bank" && pathname !== "/login" && !pathname.startsWith("/_next/") && !pathname.startsWith("/brand/") && !pathname.startsWith("/pwa-") && !/\.(ico|svg|png|webmanifest|js)$/.test(pathname)) {
+      return NextResponse.redirect(new URL("/hp-bank", request.url));
+    }
+  }
   // Role Toko Bawah hanya boleh membuka halaman toko bawah dan API-nya.
   if (readRoleSafely(request) === "TOKO_BAWAH") {
     if (pathname.startsWith("/api/")) {

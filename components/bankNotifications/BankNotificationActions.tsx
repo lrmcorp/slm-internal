@@ -88,7 +88,7 @@ type AndroidBridge = {
 };
 
 /** Hanya tampil di aplikasi Android SLM 2.5 ke atas: hubungkan HP ini dan buka izin akses notifikasi. */
-export function LinkThisPhone() {
+export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", askName = true }: { endpoint?: string; askName?: boolean } = {}) {
   const { busy, error, run } = useAction();
   const [name, setName] = useState("HP Owner");
   const [done, setDone] = useState<string | null>(null);
@@ -104,10 +104,10 @@ export function LinkThisPhone() {
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", read); };
   }, []);
   if (!bridge?.setBankToken) {
-    return <p className="text-sm text-slate-700">Buka halaman ini dari <strong>aplikasi Android SLM versi 2.5</strong> di HP yang menerima notifikasi myBCA, lalu tekan Hubungkan HP ini.</p>;
+    return <p className="text-sm text-slate-700">Buka halaman ini dari <strong>aplikasi Android SLM versi 2.5</strong> di HP yang menerima notifikasi myBCA, lalu tekan Hubungkan HP ini. Disarankan login di HP itu dengan akun khusus <strong>HP Notifikasi Bank</strong>, bukan akun Owner.</p>;
   }
   async function link() {
-    const json = await run("/api/bank-notifications/devices", post({ name }));
+    const json = await run(endpoint, post({ name }));
     if (!json?.data?.token) return;
     bridge!.setBankToken!(json.data.token, `${window.location.origin}/api/bank-notifications/ingest`, (json.data.packages as string[]).join(","));
     setDone("HP terhubung. Sekarang izinkan akses notifikasi untuk SLM.");
@@ -119,8 +119,12 @@ export function LinkThisPhone() {
         HP ini: {status.linked ? "terhubung" : "belum terhubung"} · Akses notifikasi: {status.access ? "diizinkan" : <strong className="text-red-700">belum diizinkan</strong>}
       </p>
       <div className="flex flex-wrap gap-2">
-        <label className="sr-only" htmlFor="nama-hp">Nama HP</label>
-        <input id="nama-hp" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm" />
+        {askName && (
+          <>
+            <label className="sr-only" htmlFor="nama-hp">Nama HP</label>
+            <input id="nama-hp" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-300 px-3 text-sm" />
+          </>
+        )}
         <button type="button" disabled={busy || !name.trim()} onClick={link} className={`${button} bg-brand-700 text-white`}>{status.linked ? "Hubungkan ulang" : "Hubungkan HP ini"}</button>
         {status.linked && !status.access && <button type="button" onClick={() => bridge.openNotificationAccess?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>Buka izin notifikasi</button>}
       </div>
