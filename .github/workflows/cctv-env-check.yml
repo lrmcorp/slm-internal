@@ -111,6 +111,9 @@ jobs:
           docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -10 || true
           SELECT to_char("createdAt" AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD'), count(*) FROM "CctvDetectionLog" WHERE "createdAt" > now() - interval '7 days' GROUP BY 1 ORDER BY 1;
           SQL
+          echo "== Zona per kamera (jenis saja) dan model deteksi paket"
+          docker exec cctvslm-web-1 php -r '$db = new PDO("sqlite:/app/database/database.sqlite"); foreach ($db->query("select id, zones, zones_approved_at from cameras order by id") as $r) { $z = json_decode($r["zones"] ?: "[]", true) ?: []; $t = array_map(fn($x) => ($x["type"] ?? "?") . (count($x["points"] ?? []) == 4 && json_encode($x["points"]) == "[[0,0],[1,0],[1,1],[0,1]]" ? "(penuh)" : ""), $z); echo "kamera ", $r["id"], " | disetujui: ", $r["zones_approved_at"] ? "ya" : "BELUM", " | ", implode(", ", $t) ?: "-", PHP_EOL; }' 2>&1 | tail -20 || true
+          for c in $(docker ps --format '{{.Names}}' | grep -E '^cctvslm-(vision|worker-vision)' ); do echo "$c: CCTV_MODEL_PATH $(docker exec "$c" sh -c '[ -n "$CCTV_MODEL_PATH" ] && echo terisi || echo kosong')"; docker logs --since 24h "$c" 2>&1 | grep -E "model deteksi paket|Detector model loaded" | sed -E 's/^.{0,30}(Kamera|Detector)/\1/' | sort | uniq -c | head -5; done
           echo "== Tailscale di VPS (tanpa nama perangkat)"
           if command -v tailscale >/dev/null; then
             tailscale status --json 2>/dev/null | python3 -c '
