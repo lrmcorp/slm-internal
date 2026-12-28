@@ -47,7 +47,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard/state', [\App\Http\Controllers\DashboardController::class, 'state']);
     Route::get('/', fn () => view('dashboard', [
         'totals' => \App\Http\Controllers\DashboardController::totals(),
-        'cameras' => Camera::orderBy('name')->get(),
+        'cameras' => Camera::shown(),
         'labels' => LabelRecord::with('camera')->latest('first_seen_at')->paginate(15, ['*'], 'label_page'),
         'incidents' => Incident::with('camera')->latest('occurred_at')->paginate(15, ['*'], 'incident_page'),
         'rules' => DB::table('notification_rules')->join('users', 'users.id', '=', 'notification_rules.user_id')

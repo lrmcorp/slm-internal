@@ -8,6 +8,8 @@ flock -w 600 9 || { echo "Pemasangan lain masih berjalan"; exit 1; }
 [ -f .env ] || { echo "cctv/.env belum ada"; exit 1; }
 wanted='@@CHANNELS@@'
 backup=".env.bak-$(date +%Y%m%d-%H%M%S)"; cp -p .env "$backup" && chmod 600 "$backup"
+bridge=$(sed -nE 's#^(export )?CCTV_(CAMERA|RTSP)_[0-9]+(_URL)?=.*@([0-9.]+):.*#\4#p' .env | head -1)
+store_pc() { [ -z "$bridge" ] && echo "tidak diketahui" || { ping -c 5 -i 0.3 -W 2 -q "$bridge" >/dev/null 2>&1 && echo terjangkau || echo "TIDAK terjangkau"; }; }
 apply() { docker compose up -d >/dev/null 2>&1 || echo "docker compose up gagal"; }
 restore() { cat "$backup" > .env; apply; echo "DIKEMBALIKAN ke setelan sebelumnya: $1"; exit 1; }
 grep -vE '^(export )?CCTV_CHANNELS=' .env > .env.next || true
@@ -43,12 +45,14 @@ measure() {
   docker stats --no-stream --format '{{.Name}} RAM {{.MemUsage}}' cctvslm-people-1 cctvslm-go2rtc-1 cctvslm-vision-1
   awk '/MemAvailable/{printf "RAM server tersisa: %d MB\n", $2/1024}' /proc/meminfo
 }
-echo "== Sebelum"; measure 30
+echo "== Sebelum"; echo "PC toko: $(store_pc)"; measure 30
+[ "$(store_pc)" != "TIDAK terjangkau" ] || { rm -f /tmp/cctv-a.json /tmp/cctv-b.json /tmp/cctv-kanal.py; restore "PC toko tidak terjangkau sebelum kanal ditambah"; }
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ); apply
 echo "== Dinyalakan: CCTV_CHANNELS=$wanted"; sleep 100
 echo "== Sesudah, 1"; measure 45
 echo "== Sesudah, 2"; sleep 45; measure 45
 echo "== Pemeriksaan"
+echo "PC toko: $(store_pc)"
 bad=""
 for c in web worker go2rtc vision people proxy; do
   read -r st rs oom <<< "$(docker inspect -f '{{.State.Status}} {{.RestartCount}} {{.State.OOMKilled}}' cctvslm-$c-1)"

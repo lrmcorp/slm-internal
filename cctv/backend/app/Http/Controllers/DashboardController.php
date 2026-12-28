@@ -93,7 +93,7 @@ class DashboardController extends Controller {
         // Semua tab dashboard berbagi hasil hitung yang sama selama 3 detik (5 COUNT + 1 query per kamera).
         $core = Cache::remember('cctv_dashboard_core', 3, fn () => [
             'totals'=>self::totals(),
-            'cameras'=>Camera::orderBy('name')->get()->map(fn($camera)=>[
+            'cameras'=>Camera::shown()->map(fn($camera)=>[
                 'id'=>$camera->id,'online'=>$camera->isOnline(),
                 'last_seen_at'=>($camera->last_seen_at ?? $camera->frame_at)?->toIso8601String(),
                 'detector_ready'=>$camera->detector_ready,

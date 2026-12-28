@@ -209,8 +209,9 @@ class PeopleReportTest extends TestCase
         config(['cctv.slm_token' => 'token-slm-uji-1234567890']);
         $label = Camera::create(['name' => 'A Meja packing', 'stream_env_key' => 'CCTV_CAMERA_14_URL']);
         $label->update(['status' => 'offline', 'last_seen_at' => now(), 'frame_at' => now()->subHour()]);
-        $extra = Camera::create(['name' => 'B Camera 1', 'stream_env_key' => 'CCTV_CAMERA_1_URL']);
-        $empty = Camera::create(['name' => 'C Camera 2', 'stream_env_key' => 'CCTV_CAMERA_2_URL']);
+        config(['cctv.channels' => '1-2']);
+        Camera::registerExtraChannels();
+        [$extra, $empty] = [Camera::firstWhere('name', 'Camera 1'), Camera::firstWhere('name', 'Camera 2')];
 
         $this->withHeaders(['X-CCTV-Ingest-Token' => config('cctv.ingest_token')])->postJson('/api/ingest/people/sync',
             ['active' => true, 'faces_ready' => true, 'cameras' => [$label->id, $extra->id]])->assertOk();
@@ -223,5 +224,10 @@ class PeopleReportTest extends TestCase
 
         Carbon::setTestNow(now()->addMinutes(5));
         $this->assertSame(['offline', 'offline', 'offline'], $statuses());
+
+        // Dikembalikan ke 3 kamera: kanal tambahan hilang dari daftar, catatannya tetap ada.
+        config(['cctv.channels' => '']);
+        $this->assertSame(['offline'], $statuses());
+        $this->assertSame(3, Camera::count());
     }
 }

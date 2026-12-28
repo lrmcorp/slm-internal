@@ -17,7 +17,7 @@ class SlmExternalController extends Controller
     public function status(Request $request): JsonResponse
     {
         $fps = (int) env('CCTV_PROCESS_FPS', 3);
-        $cameras = Camera::orderBy('name')->get()->map(function ($cam) use ($fps) {
+        $cameras = Camera::shown()->map(function ($cam) use ($fps) {
             return [
                 'id' => $cam->id,
                 'name' => $cam->name,

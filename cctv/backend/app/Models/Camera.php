@@ -23,6 +23,9 @@ class Camera extends Model
         ],
     ];
 
+    /** Status kanal yang hanya dibaca AI laporan orang, tanpa heartbeat pembaca QR. */
+    public const EXTRA = 'extra';
+
     /** @return int[] Nomor kanal dari CCTV_CHANNELS, mis. "1-16" atau "1,2,5-8". */
     public static function extraChannels(): array
     {
@@ -39,7 +42,10 @@ class Camera extends Model
     public static function registerExtraChannels(): void
     {
         foreach (self::extraChannels() as $channel) {
-            self::firstOrCreate(['stream_env_key' => "CCTV_CAMERA_{$channel}_URL"], ['name' => "Camera {$channel}"]);
+            $camera = self::firstOrCreate(['stream_env_key' => "CCTV_CAMERA_{$channel}_URL"], ['name' => "Camera {$channel}"]);
+            if ($camera->last_seen_at === null && $camera->status !== self::EXTRA) {
+                $camera->update(['status' => self::EXTRA]);
+            }
         }
     }
 
@@ -52,6 +58,12 @@ class Camera extends Model
         return $this->last_seen_at === null
             ? $this->frame_at !== null && $this->frame_at->gt(now()->subSeconds(90))
             : $this->status === 'online' && $this->last_seen_at->gt(now()->subMinute());
+    }
+
+    /** Kanal tambahan yang sudah dikeluarkan dari CCTV_CHANNELS tidak ditampilkan; catatannya tetap ada. */
+    public static function shown(): \Illuminate\Database\Eloquent\Collection
+    {
+        return self::orderBy('name')->get()->reject(fn (Camera $c) => $c->status === self::EXTRA && $c->dvrChannel() === null)->values();
     }
 
     /** Deteksi pada gambar dashboard masih baru; kanal tambahan tidak mengirim gambar ke dashboard. */
