@@ -362,9 +362,14 @@ function CameraSlides({ streams }: { streams: CctvCameraStream[] }) {
         onScroll={onScroll}
         className="-mx-4 flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth px-4 sm:mx-0 sm:px-0"
       >
-        {streams.map((camera) => (
+        {streams.map((camera, index) => (
           <div key={camera.id} className="w-full shrink-0 snap-center lg:w-[calc(50%-0.375rem)]">
-            <CameraCell camera={camera} autoPlay={true} compact minimal />
+            {/* Hanya slide di sekitar yang tampil: membuka 16 video sekaligus membebani relay yang dipakai scan QR. */}
+            {index >= current - 1 && index <= current + 2 ? (
+              <CameraCell camera={camera} autoPlay={true} compact minimal />
+            ) : (
+              <div className="aspect-video rounded-xl bg-slate-100" />
+            )}
           </div>
         ))}
       </div>

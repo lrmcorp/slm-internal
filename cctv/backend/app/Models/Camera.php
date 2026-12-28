@@ -43,6 +43,23 @@ class Camera extends Model
         }
     }
 
+    /**
+     * Kamera pembaca QR punya heartbeat (last_seen_at). Kanal tambahan dari CCTV_CHANNELS hanya dibaca AI
+     * laporan orang, yang mencatat frame_at setiap sinkron (30 detik).
+     */
+    public function isOnline(): bool
+    {
+        return $this->last_seen_at === null
+            ? $this->frame_at !== null && $this->frame_at->gt(now()->subSeconds(90))
+            : $this->status === 'online' && $this->last_seen_at->gt(now()->subMinute());
+    }
+
+    /** Deteksi pada gambar dashboard masih baru; kanal tambahan tidak mengirim gambar ke dashboard. */
+    public function isFresh(): bool
+    {
+        return $this->last_seen_at !== null && $this->frame_at !== null && $this->frame_at->gt(now()->subSeconds(20));
+    }
+
     /** Nomor kanal di DVR, dari alamat kamera atau dari CCTV_CHANNELS. */
     public function dvrChannel(): ?int
     {

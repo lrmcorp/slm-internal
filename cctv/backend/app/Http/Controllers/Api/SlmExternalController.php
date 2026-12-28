@@ -18,17 +18,16 @@ class SlmExternalController extends Controller
     {
         $fps = (int) env('CCTV_PROCESS_FPS', 3);
         $cameras = Camera::orderBy('name')->get()->map(function ($cam) use ($fps) {
-            $isOnline = $cam->status === 'online' && $cam->last_seen_at?->gt(now()->subMinute());
             return [
                 'id' => $cam->id,
                 'name' => $cam->name,
                 'location' => $cam->location,
-                'status' => $isOnline ? 'online' : 'offline',
+                'status' => $cam->isOnline() ? 'online' : 'offline',
                 'fps' => $fps,
                 'detector_ready' => (bool) $cam->detector_ready,
                 'last_seen_at' => $cam->last_seen_at?->toIso8601String(),
                 'last_frame_at' => $cam->frame_at?->toIso8601String(),
-                'fresh' => $cam->frame_at?->gt(now()->subSeconds(20)) ?? false,
+                'fresh' => $cam->isFresh(),
             ];
         });
 

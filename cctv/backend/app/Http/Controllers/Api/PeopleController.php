@@ -27,6 +27,8 @@ class PeopleController extends Controller
         Cache::put(PeopleReport::WORKER_CACHE_KEY, ['at' => now()->toIso8601String(),
             'faces_ready' => $data['faces_ready'], 'cameras' => array_map('intval', $data['cameras']),
             'staff_seen' => $data['staff_seen'] ?? []], now()->addDay());
+        // Kanal tambahan tidak punya heartbeat sendiri; last_seen_at dibiarkan kosong supaya tidak ikut alarm "kamera offline".
+        Camera::whereNull('last_seen_at')->whereIn('id', $data['cameras'])->update(['frame_at' => now()]);
 
         return response()->json([
             'staff' => StaffProfile::all()->map(fn ($p) => ['id' => $p->id, 'role' => $p->role, 'embeddings' => $p->embeddings]),

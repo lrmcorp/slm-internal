@@ -30,7 +30,7 @@ saat kamera tidak mengirim data, supaya kamera yang mati ketahuan. Tanpa data ka
 
 ## Memakai semua kanal DVR
 
-1. Isi `CCTV_CHANNELS=1-16` di `.env`, lalu `docker compose up -d`. Alamat DVR dan kata sandinya mengikuti kamera yang sudah ada.
+1. Jalankan workflow **CCTV · Setel env** dengan isian `1-16`, atau isi `CCTV_CHANNELS=1-16` di `.env` lalu `docker compose up -d`. Workflow mengukur beban dan mengembalikan setelan lama kalau scan QR terganggu. Alamat DVR dan kata sandinya mengikuti kamera yang sudah ada.
 2. Kamera baru muncul di dashboard sebagai "Camera 1" dan seterusnya. Laporan Staf CCTV di MKR menyebut kanal yang belum mengirim gambar; keluarkan kanal kosong dari `CCTV_CHANNELS`.
 3. Gambar zona "Depan toko" dan "Area packing yang terlihat" hanya di kamera yang memerlukannya.
 
