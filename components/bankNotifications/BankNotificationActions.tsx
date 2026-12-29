@@ -230,11 +230,38 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
  * Isi halaman /hp-bank. Begitu HP terhubung dan akses notifikasi diizinkan, layar dibiarkan kosong.
  * Kalau Owner mencabut HP atau izin notifikasi dimatikan, tombol pemasangan muncul lagi dengan sendirinya.
  */
+type BankDiag = { connectedAt?: number; seenAt?: number; sentAt?: number; lastCode?: number; queue?: number };
+
+const clock = (ms?: number) => (ms ? new Date(ms).toLocaleString("id-ID", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "belum pernah");
+
+/** Baris status kecil di layar kosong HP bank (SLM 2.6 ke atas): jam saja, tanpa nominal atau isi notifikasi. */
+function BankDiagLine() {
+  const [diag, setDiag] = useState<BankDiag | null>(null);
+  useEffect(() => {
+    const bridge = (window as unknown as { SLMAndroid?: AndroidBridge }).SLMAndroid;
+    const read = () => { try { setDiag(JSON.parse(bridge?.bankStatus?.() ?? "{}")); } catch { setDiag(null); } };
+    const first = window.setTimeout(read, 0);
+    const timer = window.setInterval(read, 5000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, []);
+  if (!diag || diag.connectedAt === undefined) return null;
+  const code = diag.lastCode ?? 0;
+  const server = code === 0 ? "belum dicoba" : code >= 200 && code < 300 ? "tersambung" : code < 0 ? "tidak ada internet ke server" : `ditolak (${code})`;
+  return (
+    <p className="fixed inset-x-0 bottom-0 px-4 pb-4 text-center text-xs leading-5 text-slate-500">
+      Pembaca notifikasi: {diag.connectedAt ? "aktif" : <strong className="text-red-700">mati, buka ulang aplikasi</strong>}
+      <br />Notifikasi bank terakhir terbaca: {clock(diag.seenAt)}
+      <br />Terakhir terkirim: {clock(diag.sentAt)} · Server: {server}{diag.queue ? ` · antre ${diag.queue}` : ""}
+    </p>
+  );
+}
+
 export function HpBankScreen({ logout }: { logout: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   return (
     <main className={ready ? "min-h-screen bg-white" : "mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 px-5 py-10"}>
       {ready && <h1 className="sr-only">HP Notifikasi Bank siap</h1>}
+      {ready && <BankDiagLine />}
       {!ready && (
         <>
           <h1 className="text-xl font-bold text-slate-900">HP Notifikasi Bank</h1>
