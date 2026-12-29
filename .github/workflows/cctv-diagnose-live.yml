@@ -68,6 +68,8 @@ jobs:
             r2=$(curl -s -o /dev/null --max-time 3 -w "$short" -H "X-SLM-Token: $token" "http://127.0.0.1:8095/cameras/$id/realtime?codec=h264" || true)
             echo "#$id realtime: $r1 | h264: $r2"
           done
+          echo "== Variabel CCTV_CAMERA_<n>_URL di container web (status saja, tanpa isi)"
+          docker exec cctvslm-web-1 php -r 'for($n=1;$n<=16;$n++){$v=(string)getenv("CCTV_CAMERA_{$n}_URL");echo $n.":".($v===""?"kosong":(preg_match("#/Streaming/Channels/[0-9]+0[1-9](?:[?].*)?$#",$v)?"kanal":"lain"))." ";} echo PHP_EOL;' 2>/dev/null || true
           echo "== people: CPU/RAM dan error terakhir (tanpa alamat)"
           docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' cctvslm-people-1 cctvslm-go2rtc-1 cctvslm-vision-1 2>/dev/null || true
           docker logs --since 10m cctvslm-people-1 2>&1 | grep -iE "error|gagal|fail|Traceback" | sed -E 's#[a-z]+://[^ ]+#<alamat>#g' | tail -5 || true
