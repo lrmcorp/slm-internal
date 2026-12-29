@@ -25,7 +25,7 @@ describe("global navigation", () => {
       ["/penjualan/po", "Daftar PO"],
       ["/penjualan/toko-bawah", "Toko Bawah"],
       ["/penjualan/draft", "Draft Penjualan"],
-      ["/sudah-dibayar", "Sudah Dibayar"],
+      ["/pembayaran", "Pembayaran"],
       ["/delivery-orders/siap-dikirim", "Siap Dikirim"],
       ["/delivery-orders", "Delivery Order (DO)"],
       ["/pengeluaran/cepat", "Uang Kecil"],

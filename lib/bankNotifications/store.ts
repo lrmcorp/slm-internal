@@ -3,7 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { bankAppLabel, isAllowedBankPackage, parseBankNotification } from "@/lib/bankNotifications/parse";
-import { MATCH_WINDOW_AFTER_MS, MATCH_WINDOW_BEFORE_MS, matchCandidates, type SaleForMatch } from "@/lib/bankNotifications/match";
+import { MATCH_WINDOW_AFTER_MS, MATCH_WINDOW_BEFORE_MS, expectedTransferAmount, matchCandidates, type SaleForMatch } from "@/lib/bankNotifications/match";
 
 type Actor = { id: string; name: string };
 
@@ -387,4 +387,41 @@ export async function countShippable() {
   const verified = await confirmedRecent();
   if (!verified.size) return 0;
   return prisma.salesRecord.count({ where: { id: { in: Array.from(verified.keys()) }, ...liveSale, ...openDo } });
+}
+
+// ---------- Belum dibayar (Admin & Owner) ----------
+
+const UNPAID_DAYS = 7;
+
+export type UnpaidRow = { saleId: string; transactionNumber: string | null; customerName: string; approvalStatus: string; expected: number; at: string; dayKey: string };
+
+/** Nota TF/QRIS (termasuk draft) 7 hari terakhir yang belum cocok dengan uang masuk bank. */
+export async function listUnpaid(): Promise<UnpaidRow[]> {
+  const since = new Date(Date.now() - UNPAID_DAYS * 86_400_000);
+  const [rows, paid] = await Promise.all([
+    prisma.salesRecord.findMany({
+      where: {
+        approvalStatus: { in: ["approved", "pending_approval", "draft"] },
+        isTestTransaction: false,
+        OR: [{ transactionAt: { gte: since } }, { transactionAt: null, createdAt: { gte: since } }],
+      },
+      select: { id: true, transactionNumber: true, customerName: true, approvalStatus: true, paymentMethod: true, total: true, initialPaymentAmount: true, initialPaymentMethod: true, paymentSplits: true, transactionAt: true, createdAt: true },
+      orderBy: { createdAt: "desc" },
+      take: 1000,
+    }),
+    prisma.bankNotification.findMany({ where: { status: "cocok", salesRecordId: { not: null }, postedAt: { gte: new Date(since.getTime() - 86_400_000) } }, select: { salesRecordId: true } }),
+  ]);
+  const paidIds = new Set(paid.map((p) => p.salesRecordId));
+  const out: UnpaidRow[] = [];
+  for (const r of rows) {
+    if (paidIds.has(r.id)) continue;
+    const expected = expectedTransferAmount({
+      id: r.id, paymentMethod: r.paymentMethod, total: num(r.total), initialPaymentAmount: num(r.initialPaymentAmount),
+      initialPaymentMethod: r.initialPaymentMethod, paymentSplits: r.paymentSplits, at: r.transactionAt ?? r.createdAt,
+    });
+    if (!expected) continue;
+    const at = r.transactionAt ?? r.createdAt;
+    out.push({ saleId: r.id, transactionNumber: r.transactionNumber, customerName: r.customerName, approvalStatus: r.approvalStatus, expected, at: at.toISOString(), dayKey: new Date(at.getTime() + 7 * 3600_000).toISOString().slice(0, 10) });
+  }
+  return out.sort((a, b) => b.at.localeCompare(a.at));
 }

@@ -353,7 +353,7 @@ export async function notifyPaymentVerified(saleId: string) {
       select: { transactionNumber: true, customerName: true, isTestTransaction: true, approvalStatus: true },
     });
     if (!sale || sale.isTestTransaction || sale.approvalStatus === "cancelled") return;
-    await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, { ...paymentVerifiedMessage(sale), url: "/sudah-dibayar", tag: `bayar-${saleId}` });
+    await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, { ...paymentVerifiedMessage(sale), url: "/pembayaran", tag: `bayar-${saleId}` });
   } catch (error) {
     console.error("[push] notifikasi uang masuk gagal:", error instanceof Error ? error.message : error);
   }

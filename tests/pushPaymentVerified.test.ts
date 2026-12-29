@@ -16,7 +16,7 @@ describe("push sudah dibayar", () => {
     // Uang masuk cocok: hanya Admin. Tim packing baru dikabari setelah Admin konfirmasi.
     expect(sent).toHaveLength(1);
     expect(sent[0].roles).toEqual(["ADMIN"]);
-    expect(sent[0].payload.url).toBe("/sudah-dibayar");
+    expect(sent[0].payload.url).toBe("/pembayaran");
     const { notifyReadyToShip } = await import("@/lib/push/notify");
     await notifyReadyToShip(["s-1"]);
     expect(sent[1].roles).toEqual(["DELIVERY_DRIVER"]);

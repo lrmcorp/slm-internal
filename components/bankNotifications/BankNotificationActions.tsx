@@ -30,7 +30,7 @@ function useAction() {
 
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-/** Menu Sudah Dibayar: Admin mengonfirmasi, nota hilang dari daftar. */
+/** Menu Pembayaran: Admin mengonfirmasi, nota hilang dari daftar. */
 export function ConfirmPaidButton({ saleIds }: { saleIds: string[] }) {
   const { busy, error, run } = useAction();
   return (
@@ -43,7 +43,7 @@ export function ConfirmPaidButton({ saleIds }: { saleIds: string[] }) {
   );
 }
 
-/** Menu Sudah Dibayar: finalkan draft yang sudah dibayar tanpa membuka form; sekaligus konfirmasi. */
+/** Menu Pembayaran: finalkan draft yang sudah dibayar tanpa membuka form; sekaligus konfirmasi. */
 export function PublishDraftButton({ saleIds }: { saleIds: string[] }) {
   const { busy, error, run } = useAction();
   return (

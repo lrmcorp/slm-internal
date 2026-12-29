@@ -31,7 +31,7 @@ export async function getNavBadges(role: RoleSubject): Promise<NavBadges> {
   ]);
   // Angka di tab Siap Dikirim (di dalam Delivery Order).
   if (shippable) badges["tab:/delivery-orders/siap-dikirim"] = { count: shippable, title: `${shippable} nota sudah dibayar dan siap dikirim` };
-  if (readyToShip) badges["sudah-dibayar"] = { count: readyToShip, title: `${readyToShip} nota sudah dibayar, belum dikonfirmasi` };
+  if (readyToShip) badges.pembayaran = { count: readyToShip, title: `${readyToShip} nota sudah dibayar, belum dikonfirmasi` };
   if (suratJalan) {
     const count = suratJalan.open + suratJalan.check;
     if (count) badges["toko-bawah"] = { count, title: `${suratJalan.open} pesanan menunggu toko bawah, ${suratJalan.check} kiriman perlu dicek` };
