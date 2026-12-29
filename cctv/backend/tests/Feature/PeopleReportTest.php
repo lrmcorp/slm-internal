@@ -204,6 +204,17 @@ class PeopleReportTest extends TestCase
         $this->assertSame(0, Incident::count());
     }
 
+    public function test_extra_channel_with_a_leftover_non_dvr_address_still_resolves(): void
+    {
+        config(['cctv.channels' => '1-16']);
+        putenv('CCTV_CAMERA_5_URL=belum-diisi');
+        try {
+            $this->assertSame(5, (new Camera(['stream_env_key' => 'CCTV_CAMERA_5_URL']))->dvrChannel());
+        } finally {
+            putenv('CCTV_CAMERA_5_URL');
+        }
+    }
+
     public function test_extra_channels_show_online_while_the_people_worker_reads_them(): void
     {
         config(['cctv.slm_token' => 'token-slm-uji-1234567890']);

@@ -77,9 +77,11 @@ class Camera extends Model
     {
         $key = (string) ($this->stream_env_key ?: 'CCTV_CAMERA_'.$this->id.'_URL');
         $url = (string) (getenv($key) ?: ($_ENV[$key] ?? ''));
-        if ($url !== '') {
-            return preg_match('#/Streaming/Channels/([0-9]+)0[1-9](?:[?].*)?$#', $url, $m) ? (int) $m[1] : null;
+        if ($url !== '' && preg_match('#/Streaming/Channels/([0-9]+)0[1-9](?:[?].*)?$#', $url, $m)) {
+            return (int) $m[1];
         }
+        // Variabel terisi tapi bukan alamat kanal DVR (mis. sisa pengaturan lama): relay tetap membuat
+        // stream kanal ini dari CCTV_CHANNELS, jadi nomor kanal diambil dari nama variabelnya.
 
         return preg_match('/^CCTV_CAMERA_(\d+)_URL$/', $key, $m) && in_array((int) $m[1], self::extraChannels(), true) ? (int) $m[1] : null;
     }
