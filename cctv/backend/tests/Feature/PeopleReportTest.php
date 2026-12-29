@@ -203,4 +203,31 @@ class PeopleReportTest extends TestCase
         $this->artisan('cctv:check-health')->assertSuccessful();
         $this->assertSame(0, Incident::count());
     }
+
+    public function test_extra_channels_show_online_while_the_people_worker_reads_them(): void
+    {
+        config(['cctv.slm_token' => 'token-slm-uji-1234567890']);
+        $label = Camera::create(['name' => 'A Meja packing', 'stream_env_key' => 'CCTV_CAMERA_14_URL']);
+        $label->update(['status' => 'offline', 'last_seen_at' => now(), 'frame_at' => now()->subHour()]);
+        config(['cctv.channels' => '1-2']);
+        Camera::registerExtraChannels();
+        [$extra, $empty] = [Camera::firstWhere('name', 'Camera 1'), Camera::firstWhere('name', 'Camera 2')];
+
+        $this->withHeaders(['X-CCTV-Ingest-Token' => config('cctv.ingest_token')])->postJson('/api/ingest/people/sync',
+            ['active' => true, 'faces_ready' => true, 'cameras' => [$label->id, $extra->id]])->assertOk();
+
+        $statuses = fn () => $this->withToken('token-slm-uji-1234567890')->getJson('/api/v1/slm/status')->assertOk()->json('cameras.*.status');
+        $this->assertSame(['offline', 'online', 'offline'], $statuses());
+        $this->assertTrue($label->fresh()->frame_at->lt(now()->subMinutes(50)));
+        $this->assertNull($extra->fresh()->last_seen_at);
+        $this->assertNull($empty->fresh()->frame_at);
+
+        Carbon::setTestNow(now()->addMinutes(5));
+        $this->assertSame(['offline', 'offline', 'offline'], $statuses());
+
+        // Dikembalikan ke 3 kamera: kanal tambahan hilang dari daftar, catatannya tetap ada.
+        config(['cctv.channels' => '']);
+        $this->assertSame(['offline'], $statuses());
+        $this->assertSame(3, Camera::count());
+    }
 }

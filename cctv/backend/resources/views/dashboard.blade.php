@@ -28,7 +28,7 @@
 @if($current === 'overview')
     <div class="stats-grid">
         @foreach([
-            ['camera', 'Kamera Aktif', $cameras->filter(fn($c) => $c->status === 'online' && $c->last_seen_at?->gt(now()->subMinute()))->count(), 'Dari '.$cameras->count().' kamera terdaftar', 'online'],
+            ['camera', 'Kamera Aktif', $cameras->filter(fn($c) => $c->isOnline())->count(), 'Dari '.$cameras->count().' kamera terdaftar', 'online'],
             ['label', 'Invoice Tertangkap', $totals['labels'], 'Total tangkapan kamera packing', 'labels'],
             ['report', 'Packing Selesai', $totals['packed'], 'Dikonfirmasi oleh staf', 'packed'],
             ['settings', 'Terkirim ke ERP', $totals['synced'], 'Terkonfirmasi tersimpan di SLM', 'synced']
@@ -72,7 +72,7 @@
 
         <div class="camera-grid" id="camera-wall">
             @forelse($cameras as $camera)
-                @php $online = $camera->status === 'online' && $camera->last_seen_at?->gt(now()->subMinute()); @endphp
+                @php $online = $camera->isOnline(); @endphp
                 <article class="camera-tile" data-camera-id="{{ $camera->id }}">
                     <div class="camera-preview">
                         <video data-camera-video muted autoplay playsinline controls aria-label="Video {{ $camera->name }}" hidden></video>

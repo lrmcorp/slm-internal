@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
 vi.mock("server-only", () => ({}));
@@ -16,10 +16,13 @@ const mark = `SAMA-${Date.now()}`;
 const log = (suffix: string, data: Record<string, unknown>) =>
   prisma.cctvDetectionLog.create({ data: { invoiceNumber: `${mark}-${suffix}`, matchStatus: "matched", ...data } });
 
+afterEach(() => vi.useRealTimers());
 afterAll(() => prisma.cctvDetectionLog.deleteMany({ where: { invoiceNumber: { startsWith: mark } } }));
 
 describe("Paket selesai dihitung sama di semua halaman CCTV", () => {
   it("scan QR yang selesai packing ikut terhitung, satu kali per nota", async () => {
+    // "Hari ini" dipindah ke tanggal yang tidak dipakai tes lain, karena hitungannya mencakup seluruh database.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2031-03-05T05:00:00Z") });
     const before = { stats: await getCctvStats(), dashboard: await getCctvDashboardSummary() };
     const now = new Date();
     await log("A", { eventType: "invoice_captured", packingStatus: "completed", firstSeenAt: now, packingCompletedAt: now });
