@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       channels:
-        description: 'Kanal DVR untuk AI, mis. 1-16 atau 1,2,5-8. Tulis "bawaan" untuk kembali ke 3 kamera.'
+        description: 'Kanal DVR untuk AI, mis. 1-16 atau 1,2,5-8. "bawaan" = kembali ke 3 kamera, "periksa" = hanya uji login DVR.'
         required: false
         default: ''
 permissions:
@@ -37,10 +37,14 @@ jobs:
             printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
           done
           CHANNELS="${CHANNELS// /}"; [ "$CHANNELS" = bawaan ] && CHANNELS=""
-          [[ "$CHANNELS" =~ ^([0-9]{1,2}(-[0-9]{1,2})?(,[0-9]{1,2}(-[0-9]{1,2})?)*)?$ ]] || { echo "Tulis kanal seperti 1-16 atau 1,2,5-8"; exit 1; }
+          [ "$CHANNELS" = periksa ] || [[ "$CHANNELS" =~ ^([0-9]{1,2}(-[0-9]{1,2})?(,[0-9]{1,2}(-[0-9]{1,2})?)*)?$ ]] || { echo "Tulis kanal seperti 1-16 atau 1,2,5-8"; exit 1; }
           install -d -m 700 ~/.ssh
           printf '%s\n' "$VPS_KEY" > ~/.ssh/cctv_deploy && chmod 600 ~/.ssh/cctv_deploy
           printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          if [ "$CHANNELS" = periksa ]; then
+            ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" python3 - < cctv/scripts/cek-login-dvr.py
+            exit 0
+          fi
           sed "s/@@CHANNELS@@/$CHANNELS/" cctv/scripts/atur-kanal.sh |
             ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" bash -s
 
