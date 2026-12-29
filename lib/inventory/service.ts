@@ -8,6 +8,7 @@ import { applyRmbCost } from "./pricing";
 import { ensureOpeningLayer, productHasLayers, valueMovement } from "./costing";
 import { postInventoryDocumentJournalSafely } from "@/lib/accounting/inventoryPosting";
 import { JAKARTA_TIME_ZONE, jakartaDateKey, jakartaMonthKey } from "@/lib/date/jakarta";
+import { opnameWeekRange, summarizeOpnameDifferences } from "./opnameWeek";
 import { DEFAULT_UNIT } from "./config";
 import type {
   AdjustmentInput,
@@ -693,13 +694,18 @@ export async function listTransfers(query: { status?: "IN_TRANSIT" | "RECEIVED" 
 // Stock opname (mengganti stok sistem dengan hasil hitung fisik)
 // ---------------------------------------------------------------------
 
-export async function createOpname(input: OpnameInput, actor?: InventoryActor) {
-  const opname = await createOpnameRecord(input, actor);
+export type OpnameOptions = {
+  /** Import Excel opname menyeluruh boleh menghitung ulang kode yang sudah di-opname minggu ini. */
+  allowRepeatThisWeek?: boolean;
+};
+
+export async function createOpname(input: OpnameInput, actor?: InventoryActor, options: OpnameOptions = {}) {
+  const opname = await createOpnameRecord(input, actor, options);
   await postInventoryDocumentJournalSafely("OPNAME", opname.id);
   return opname;
 }
 
-async function createOpnameRecord(input: OpnameInput, actor?: InventoryActor) {
+async function createOpnameRecord(input: OpnameInput, actor?: InventoryActor, options: OpnameOptions = {}) {
   return runInventoryTransaction(async (tx) => {
     if (input.idempotencyKey) {
       const existing = await tx.inventoryOpname.findUnique({ where: { idempotencyKey: input.idempotencyKey }, include: { items: true } });
@@ -719,6 +725,21 @@ async function createOpnameRecord(input: OpnameInput, actor?: InventoryActor) {
       if (counted < 0) throw new InventoryError("VALIDATION", `Qty fisik ${product.sku} tidak boleh negatif.`);
       lines.push({ productId: product.id, systemQty, countedQty: counted, differenceQty: round2(counted - systemQty), notes: item.notes, unitCost: num(product.costPrice) });
     }
+    if (!options.allowRepeatThisWeek) {
+      // Satu kode hanya boleh di-opname sekali per lokasi dalam satu minggu (Senin-Minggu WIB).
+      const week = opnameWeekRange(date);
+      const repeated = await tx.inventoryOpnameItem.findMany({
+        where: { productId: { in: lines.map((line) => line.productId) }, opname: { locationId: location.id, status: "POSTED", opnameDate: { gte: week.start, lt: week.end } } },
+        select: { productId: true, opname: { select: { opnameNumber: true, opnameDate: true } } },
+        orderBy: { opname: { opnameDate: "asc" } }
+      });
+      if (repeated.length) {
+        const skus = new Map((await tx.inventoryProduct.findMany({ where: { id: { in: repeated.map((row) => row.productId) } }, select: { id: true, sku: true } })).map((row) => [row.id, row.sku]));
+        const fmt = (value: Date) => new Intl.DateTimeFormat("id-ID", { timeZone: JAKARTA_TIME_ZONE, day: "2-digit", month: "2-digit" }).format(value);
+        const list = Array.from(new Map(repeated.map((row) => [row.productId, `${skus.get(row.productId) ?? "?"} (${row.opname.opnameNumber}, ${fmt(row.opname.opnameDate)})`])).values());
+        throw new InventoryError("VALIDATION", `Sudah di-opname minggu ini di ${location.code}: ${list.slice(0, 8).join(", ")}${list.length > 8 ? ` dan ${list.length - 8} kode lain` : ""}. Kode ini bisa di-opname lagi mulai Senin ${fmt(week.end)}. Hapus dari daftar, atau pakai Adjustment bila stoknya memang perlu dikoreksi.`);
+      }
+    }
     const opname = await tx.inventoryOpname.create({
       data: {
         opnameNumber, opnameDate: date, locationId: location.id, notes: input.notes, idempotencyKey: input.idempotencyKey,
@@ -737,6 +758,41 @@ async function createOpnameRecord(input: OpnameInput, actor?: InventoryActor) {
     }
     return opname;
   });
+}
+
+/** Laporan selisih stock opname: hanya baris yang fisiknya beda dari sistem, dengan nilai rupiahnya. */
+export async function getOpnameDifferenceReport(query: { from: Date; to: Date; locationId?: string }) {
+  const items = await prisma.inventoryOpnameItem.findMany({
+    where: { differenceQty: { not: 0 }, opname: { status: "POSTED", locationId: query.locationId || undefined, opnameDate: { gte: query.from, lt: query.to } } },
+    include: { opname: { select: { id: true, opnameNumber: true, opnameDate: true, locationId: true, createdByName: true } } },
+    orderBy: [{ opname: { opnameDate: "desc" } }, { id: "asc" }],
+    take: 5000
+  });
+  const productIds = Array.from(new Set(items.map((item) => item.productId)));
+  const opnameIds = Array.from(new Set(items.map((item) => item.opnameId)));
+  const [products, locations, movements] = await Promise.all([
+    prisma.inventoryProduct.findMany({ where: { id: { in: productIds } }, select: { id: true, sku: true, name: true, unit: true, costPrice: true } }),
+    prisma.inventoryLocation.findMany({ select: { id: true, code: true, name: true } }),
+    // Harga modal saat opname tersimpan di kartu stok; dipakai supaya nilai laporan tidak ikut berubah saat modal diubah.
+    prisma.inventoryMovement.findMany({ where: { referenceType: "OPNAME", referenceId: { in: opnameIds } }, select: { referenceId: true, productId: true, unitCost: true } })
+  ]);
+  const productById = new Map(products.map((row) => [row.id, row]));
+  const locationById = new Map(locations.map((row) => [row.id, row]));
+  const costAtOpname = new Map(movements.map((row) => [`${row.referenceId}:${row.productId}`, num(row.unitCost)]));
+  const rows = items.map((item) => {
+    const product = productById.get(item.productId);
+    const recorded = costAtOpname.get(`${item.opnameId}:${item.productId}`) ?? 0;
+    const unitCost = recorded > 0 ? recorded : num(product?.costPrice);
+    const differenceQty = num(item.differenceQty);
+    return {
+      id: item.id, opnameNumber: item.opname.opnameNumber, opnameDate: item.opname.opnameDate, createdByName: item.opname.createdByName,
+      locationCode: locationById.get(item.opname.locationId)?.code ?? "-",
+      sku: product?.sku ?? "?", productName: product?.name ?? "Barang dihapus", unit: product?.unit ?? "",
+      systemQty: num(item.systemQty), countedQty: num(item.countedQty), differenceQty, unitCost,
+      value: round2(differenceQty * unitCost), notes: item.notes
+    };
+  });
+  return { rows, summary: { ...summarizeOpnameDifferences(rows), lines: rows.length, withoutCost: rows.filter((row) => row.unitCost <= 0).length }, locations };
 }
 
 export async function listOpnames(query: { locationId?: string; page?: number; pageSize?: number } = {}) {

@@ -477,6 +477,13 @@ export const NAV_LINKS: NavLink[] = [
     ownerOnly: true,
   },
   {
+    href: "/reports/stock-opname",
+    label: "Selisih Stock Opname",
+    icon: "▦",
+    permission: "reports.view",
+    category: "PUSAT LAPORAN",
+  },
+  {
     href: "/reports/cctv",
     label: "Laporan Pengawasan CCTV",
     icon: "▣",
@@ -607,6 +614,7 @@ export function isNavLinkActive(pathname: string, href: string) {
     (href === "/reports/customers" && pathname.startsWith("/reports/customers")) ||
     (href === "/reports/products" && pathname.startsWith("/reports/products")) ||
     (href === "/reports/stocks" && pathname.startsWith("/reports/stocks")) ||
+    (href === "/reports/stock-opname" && pathname.startsWith("/reports/stock-opname")) ||
     (href === "/reports/finance" && pathname.startsWith("/reports/finance")) ||
     (href === "/reports/ai-finance" && pathname.startsWith("/reports/ai-finance"))
   );
@@ -639,8 +647,8 @@ export const NAV_SECTIONS: NavSection[] = [
   { id: "master-barang", label: "Master Barang", group: "Stok & Pembelian", hrefs: ["/inventory/produk", "/inventory/lokasi"], tabs: { "/inventory/produk": "Barang" } },
   { id: "pembelian", label: "Pembelian", group: "Stok & Pembelian", hrefs: ["/pembelian/pesanan", "/pembelian/invoice", "/pembelian/pembayaran"],
     tabs: { "/pembelian/pesanan": "Pesanan (PO)", "/pembelian/invoice": "Tagihan & Landed Cost", "/pembelian/pembayaran": "Pembayaran" } },
-  { id: "laporan", label: "Laporan", group: "Keuangan", hrefs: ["/reports", "/reports/finance", "/reports/customers", "/reports/products", "/reports/stocks", "/reports/consignment", "/reports/ai-finance", "/reports/cctv", "/reports/cctv/staf"], home: "/reports",
-    tabs: { "/reports": "Harian", "/reports/finance": "Finance", "/reports/customers": "Customer", "/reports/products": "Produk", "/reports/stocks": "Stok", "/reports/consignment": "Consignment", "/reports/ai-finance": "AI CFO", "/reports/cctv": "CCTV", "/reports/cctv/staf": "Staf CCTV" } },
+  { id: "laporan", label: "Laporan", group: "Keuangan", hrefs: ["/reports", "/reports/finance", "/reports/customers", "/reports/products", "/reports/stocks", "/reports/stock-opname", "/reports/consignment", "/reports/ai-finance", "/reports/cctv", "/reports/cctv/staf"], home: "/reports",
+    tabs: { "/reports": "Harian", "/reports/finance": "Finance", "/reports/customers": "Customer", "/reports/products": "Produk", "/reports/stocks": "Stok", "/reports/stock-opname": "Selisih Opname", "/reports/consignment": "Consignment", "/reports/ai-finance": "AI CFO", "/reports/cctv": "CCTV", "/reports/cctv/staf": "Staf CCTV" } },
   // Laporan keuangan (Neraca, Laba Rugi) ada di Akuntansi supaya akuntan menemukan semuanya di satu tempat.
   { id: "akuntansi", label: "Akuntansi", group: "Keuangan", hrefs: ["/akuntansi/jurnal", "/akuntansi/buku-besar", "/akuntansi/neraca-saldo", "/reports/balance-sheet", "/reports/income-statement", "/akuntansi/kurs", "/akuntansi/coa", "/akuntansi/tutup-buku", "/akuntansi/rekonsiliasi", "/akuntansi/persediaan", "/akuntansi/aset-tetap"],
     tabs: { "/akuntansi/jurnal": "Jurnal", "/akuntansi/buku-besar": "Buku Besar", "/akuntansi/neraca-saldo": "Neraca Saldo", "/reports/balance-sheet": "Neraca", "/reports/income-statement": "Laba Rugi", "/akuntansi/kurs": "Kurs Valas", "/akuntansi/coa": "Bagan Akun", "/akuntansi/persediaan": "Persediaan", "/akuntansi/aset-tetap": "Aset Tetap", "/akuntansi/rekonsiliasi": "Rekonsiliasi" } },

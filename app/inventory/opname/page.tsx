@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { InventoryDocumentForm } from "@/components/inventory/InventoryDocumentForm";
@@ -17,7 +18,8 @@ export default async function OpnamePage({ searchParams }: { searchParams: Promi
   const [locations, products, result] = await Promise.all([listLocations(), listProductOptions(), listOpnames({ page: Number(p.page) || 1 })]);
   return (
     <AppShell>
-      <InventoryHeader title="Stock Opname" description={<>Hitung fisik barang, lalu isi jumlah sebenarnya. Stok sistem akan <b>diganti</b> dengan hasil hitung, dan selisihnya tercatat di kartu stok.</>} />
+      <InventoryHeader title="Stock Opname" description={<>Hitung fisik barang, lalu isi jumlah sebenarnya. Stok sistem akan <b>diganti</b> dengan hasil hitung, dan selisihnya tercatat di kartu stok. Satu kode hanya bisa di-opname <b>sekali seminggu</b> per lokasi (Senin sampai Minggu).</>}
+        actions={can(access, "reports.view") ? <Link href="/reports/stock-opname" className="inline-flex min-h-11 items-center rounded-lg border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-800">Laporan selisih</Link> : undefined} />
       {can(access, "inventory.opname") && <AddPanel label="Buat Stock Opname"><InventoryDocumentForm mode="opname" locations={locations} products={products} /></AddPanel>}
       <div className="aj-surface overflow-x-auto">
         <table className="min-w-full text-sm">
