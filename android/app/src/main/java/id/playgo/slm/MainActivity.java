@@ -408,6 +408,37 @@ public class MainActivity extends AppCompatActivity {
             });
         }
 
+        /**
+         * Membuka halaman info aplikasi bawaan Android (bukan versi Xiaomi/Oppo), tempat menu
+         * "Allow restricted settings" berada. Dicoba beberapa nama; terakhir halaman info biasa.
+         */
+        @JavascriptInterface
+        public void openStockAppInfo() {
+            runOnUiThread(() -> {
+                Uri data = Uri.parse("package:" + getPackageName());
+                String[] names = {
+                    "com.android.settings.applications.InstalledAppDetailsTop",
+                    "com.android.settings.applications.InstalledAppDetails",
+                    "com.android.settings.Settings$AppInfoDashboardActivity"
+                };
+                for (String name : names) {
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, data);
+                        intent.setClassName("com.android.settings", name);
+                        startActivity(intent);
+                        return;
+                    } catch (RuntimeException ignored) {
+                        // Coba nama berikutnya.
+                    }
+                }
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, data));
+                } catch (RuntimeException e) {
+                    Toast.makeText(MainActivity.this, "Buka Setelan > Aplikasi > SLM.", Toast.LENGTH_LONG).show();
+                }
+            });
+        }
+
         @JavascriptInterface
         public String bankStatus() {
             boolean access = NotificationManagerCompat.getEnabledListenerPackages(MainActivity.this).contains(getPackageName());

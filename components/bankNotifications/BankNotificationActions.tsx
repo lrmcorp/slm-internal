@@ -172,6 +172,7 @@ export function RevokeDeviceButton({ id, name }: { id: string; name: string }) {
 type AndroidBridge = {
   setBankToken?: (token: string, url: string, packages: string) => void;
   openNotificationAccess?: () => void;
+  openStockAppInfo?: () => void;
   bankStatus?: () => string;
 };
 
@@ -217,7 +218,11 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
         )}
         {!(status.linked && status.access) && <button type="button" disabled={busy || !name.trim()} onClick={link} className={`${button} bg-brand-700 text-white`}>{status.linked ? "Hubungkan ulang" : "Hubungkan HP ini"}</button>}
         {status.linked && !status.access && <button type="button" onClick={() => bridge.openNotificationAccess?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>Buka izin notifikasi</button>}
+        {status.linked && !status.access && bridge.openStockAppInfo && <button type="button" onClick={() => bridge.openStockAppInfo?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>SLM abu? Buka info aplikasi</button>}
       </div>
+      {status.linked && !status.access && bridge.openStockAppInfo && (
+        <p className="text-xs leading-5 text-slate-700">Kalau SLM abu di daftar izin: ketuk SLM yang abu itu sekali dan tekan OK, kembali ke sini, tekan <strong>SLM abu? Buka info aplikasi</strong>, lalu tekan titik tiga di kanan atas dan pilih <strong>Allow restricted settings</strong>.</p>
+      )}
       {status.linked && status.access ? (
         <p role="status" className="text-sm font-semibold text-emerald-800">Siap. Notifikasi uang masuk myBCA akan diteruskan otomatis.</p>
       ) : done && <p role="status" className="text-sm text-emerald-800">{done}</p>}
