@@ -64,7 +64,9 @@ export const penjualanSchema = z.object({
     unitPrice: z.coerce.number().min(0, "Harga satuan tidak boleh negatif"),
     discount: z.preprocess((value) => value === "" || Number.isNaN(value) ? 0 : value, z.coerce.number().min(0, "Diskon tidak boleh negatif")).default(0),
     /** Form: diskon barang dalam rupiah (bawaan) atau persen. Server selalu menerima rupiah. */
-    discountType: z.enum(["amount", "percent"]).optional()
+    discountType: z.enum(["amount", "percent"]).optional(),
+    /** Ambil dari toko bawah: hanya boleh untuk barang yang stoknya 0 (dicek server). */
+    fromTokoBawah: z.boolean().optional()
   })).min(1, "Minimal satu barang diperlukan")
 }).superRefine((data, ctx) => {
   // Satu kode barang cukup satu baris; tambahan jumlah diisi di qty baris yang sudah ada.

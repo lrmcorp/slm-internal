@@ -37,6 +37,23 @@ async function onHandBySku(skus: string[]) {
 }
 
 /**
+ * "Ambil dari toko bawah" hanya boleh untuk barang yang stoknya 0 (atau belum ada di Master Barang).
+ * Barang yang sudah dipilih di nota yang sama sebelumnya tidak dicek ulang (stoknya bisa berubah setelah disimpan).
+ */
+export async function tokoBawahStockError(items: { productRef: string; fromTokoBawah?: boolean }[], saleId?: string): Promise<string | null> {
+  const flagged = items.filter((item) => item.fromTokoBawah && item.productRef?.trim());
+  if (!flagged.length) return null;
+  const before = saleId
+    ? new Set((await prisma.salesRecordItem.findMany({ where: { salesRecordId: saleId, fromTokoBawah: true }, select: { productRef: true } })).map((r) => refKey(r.productRef)))
+    : new Set<string>();
+  const check = flagged.filter((item) => !before.has(refKey(item.productRef)));
+  if (!check.length) return null;
+  const { onHand } = await onHandBySku(Array.from(new Set(check.map((item) => item.productRef))));
+  const bad = check.find((item) => (onHand.get(refKey(item.productRef)) ?? 0) > 0);
+  return bad ? `${bad.productRef}: stok masih ${qty(onHand.get(refKey(bad.productRef)) ?? 0)}. Ambil dari toko bawah hanya untuk barang yang stoknya 0.` : null;
+}
+
+/**
  * Samakan daftar permintaan toko bawah dengan isi penjualan (draft maupun final).
  * Dipanggil setelah penjualan disimpan, diubah, atau dibatalkan. Tidak pernah melempar error.
  */
@@ -46,7 +63,7 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
       where: { id: saleId },
       select: {
         id: true, transactionNumber: true, customerName: true, approvalStatus: true, source: true, isPreOrder: true, stockReleaseStatus: true, stockReleaseReference: true,
-        items: { orderBy: { sortOrder: "asc" }, select: { productRef: true, quantity: true, unitSnapshot: true, manualProduct: true } }
+        items: { orderBy: { sortOrder: "asc" }, select: { productRef: true, quantity: true, unitSnapshot: true, manualProduct: true, fromTokoBawah: true } }
       }
     });
     if (!sale) return;
@@ -56,15 +73,15 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     let shortages: Shortage[] = [];
     if (!inactive) {
       const { names, costs } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
-      // Barang toko bawah = barang tanpa harga modal di Master Barang (atau belum ada di master): dipesan seluruh jumlahnya.
-      // Barang yang punya harga modal milik toko atas sendiri, jadi tidak dipesan walau stoknya kosong.
-      // Draft tersimpan otomatis saat Admin masih mengetik barang baru ("Tali bh r", "Tali bh re", ...), jadi barang
-      // yang belum ada di Master Barang baru dipesan setelah nota final.
-      const items = sale.items.filter((item) => {
-        const key = refKey(item.productRef);
-        if (!names.has(key)) return sale.approvalStatus !== "draft";
-        return !((costs.get(key) ?? 0) > 0);
-      });
+      // Nota MKR: hanya barang yang dicentang Admin "Ambil dari toko bawah" (boleh saat stok 0) yang dipesan.
+      // Invoice MJ tidak punya pilihan itu, jadi tetap memakai aturan lama: barang tanpa harga modal di Master Barang.
+      const items = sale.source === "MJ"
+        ? sale.items.filter((item) => {
+          const key = refKey(item.productRef);
+          if (!names.has(key)) return sale.approvalStatus !== "draft";
+          return !((costs.get(key) ?? 0) > 0);
+        })
+        : sale.items.filter((item) => item.fromTokoBawah);
       shortages = computeShortages(items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);

@@ -372,6 +372,7 @@ export function PenjualanForm({
           unitPrice: item.unitPrice,
           discount: item.discount || 0,
           discountType: "amount" as const,
+          fromTokoBawah: item.fromTokoBawah === true,
         }))
         : [
           {
@@ -2179,6 +2180,24 @@ export function PenjualanForm({
                         )}
                       </div>
                       <div className="col-span-6 -mt-1 md:col-span-7">
+                        {(() => {
+                          // Pilihan toko bawah hanya untuk barang yang stoknya 0 (atau barang baru yang belum punya stok).
+                          const stockZero = mode === "manual" || !selected || !((selected.quantity ?? 0) > 0);
+                          const checked = values[index]?.fromTokoBawah === true;
+                          if (!stockZero && !checked) return null;
+                          return (
+                            <label className="mb-1 flex min-h-9 w-fit cursor-pointer items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-900">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-amber-700"
+                                checked={checked}
+                                onChange={(event) => setValue(`items.${index}.fromTokoBawah`, event.target.checked, { shouldDirty: true })}
+                              />
+                              Ambil dari toko bawah
+                              {!stockZero && <span className="font-normal">(stok sudah ada, hapus centang)</span>}
+                            </label>
+                          );
+                        })()}
                         {mode === "manual" ? (
                           <span className="block text-xs font-normal text-amber-800">
                             {localCatalog ? "Barang baru, masuk Master Barang SLM saat disimpan" : "Barang baru, dibuat di ERP bila SKU belum ada"} ·{" "}

@@ -29,6 +29,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
   if (parsed.data.isDraft && before && before.approvalStatus !== "draft") {
     return NextResponse.json({ success: false, code: "ALREADY_FINAL", message: "Transaksi ini sudah difinalkan, tidak bisa disimpan sebagai draft." }, { status: 409 });
   }
+  const tokoBawahError = await import("@/lib/tokoBawah/store").then(({ tokoBawahStockError }) => tokoBawahStockError(parsed.data.items, id)).catch(() => null);
+  if (tokoBawahError) return NextResponse.json({ success: false, code: "TOKO_BAWAH_STOCK", message: tokoBawahError }, { status: 400 });
   try {
     const data = await updateSalesRecord(id, parsed.data);
     void import("@/lib/tokoBawah/store").then(({ syncTokoBawahRequestsForSale }) => syncTokoBawahRequestsForSale(id)).catch(() => undefined);

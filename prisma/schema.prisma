@@ -426,6 +426,8 @@ model SalesRecordItem {
   unitPrice             Decimal            @db.Decimal(18, 2)
   discount              Decimal            @default(0) @db.Decimal(18, 2)
   sortOrder             Int
+  /// Admin memilih "Ambil dari toko bawah" (hanya boleh saat stok 0): barang ini dipesan ke toko bawah.
+  fromTokoBawah         Boolean            @default(false)
   deliveryOrderItem     DeliveryOrderItem?
 
   @@index([salesRecordId])
