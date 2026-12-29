@@ -56,6 +56,68 @@ export function PublishDraftButton({ saleIds }: { saleIds: string[] }) {
   );
 }
 
+/** Tab Belum dibayar: Admin memotret/memilih bukti transfer untuk nota satu customer. */
+export function UploadProofButton({ saleIds, again }: { saleIds: string[]; again?: boolean }) {
+  const { busy, error, run } = useAction();
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const working = busy || uploading;
+  return (
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <label className={`${button} cursor-pointer border border-brand-700 bg-white text-brand-800 ${working ? "pointer-events-none opacity-60" : ""}`}>
+        {uploading ? "Mengunggah..." : busy ? "Menyimpan..." : again ? "Ganti bukti" : "Upload bukti"}
+        <input
+          type="file"
+          accept="image/jpeg,image/png,image/webp,application/pdf"
+          className="sr-only"
+          disabled={working}
+          onChange={async (event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            setUploadError(null);
+            setUploading(true);
+            let url = "";
+            try {
+              const body = new FormData();
+              body.append("file", file);
+              const res = await fetch("/api/upload", { method: "POST", body });
+              const json = await res.json().catch(() => null) as { success?: boolean; message?: string; data?: { url?: string } } | null;
+              if (!res.ok || !json?.success || !json.data?.url) {
+                setUploadError(json?.message || "Bukti bayar gagal diunggah. Coba lagi.");
+                return;
+              }
+              url = json.data.url;
+            } finally {
+              setUploading(false);
+            }
+            await run("/api/bank-notifications/proof", post({ saleIds, url }));
+          }}
+        />
+      </label>
+      {(uploadError || error) && <span role="alert" className="max-w-56 text-right text-xs text-red-700">{uploadError || error}</span>}
+    </span>
+  );
+}
+
+/** Tab Belum dibayar: Owner menyetujui atau menolak bukti bayar dari Admin. */
+export function ReviewProofButtons({ saleIds }: { saleIds: string[] }) {
+  const { busy, error, run } = useAction();
+  return (
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <span className="flex gap-2">
+        <button type="button" disabled={busy} onClick={() => { if (confirm("Tolak bukti bayar ini?")) void run("/api/bank-notifications/proof/review", post({ saleIds, approve: false })); }} className={`${button} border border-slate-300 bg-white text-slate-800`}>
+          Tolak
+        </button>
+        <button type="button" disabled={busy} onClick={() => run("/api/bank-notifications/proof/review", post({ saleIds, approve: true }))} className={`${button} bg-brand-700 text-white`}>
+          {busy ? "Menyimpan..." : "Setujui"}
+        </button>
+      </span>
+      {error && <span role="alert" className="max-w-56 text-right text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
 export type CandidateOption = { id: string; label: string };
 
 /** Pilih nota dari kandidat, ketik nomor nota, atau abaikan. */

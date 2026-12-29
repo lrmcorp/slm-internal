@@ -344,6 +344,23 @@ export async function notifyReadyToShip(saleIds: string[]) {
   }
 }
 
+/** Admin mengunggah bukti bayar: kabari Owner untuk disetujui. Tidak pernah melempar error. */
+export async function notifyPaymentProofUploaded(saleIds: string[]) {
+  if (!pushConfig().enabled || !saleIds.length) return;
+  try {
+    const sales = await prisma.salesRecord.findMany({ where: { id: { in: saleIds } }, select: { id: true, customerName: true } });
+    const name = sales[0]?.customerName ?? "customer";
+    await sendPushToRoles(PUSH_AUDIENCE.paymentProof, {
+      title: "Bukti bayar perlu dicek",
+      body: `${name}${sales.length > 1 ? ` (${sales.length} nota)` : ""} - Admin mengunggah bukti bayar`,
+      url: "/pembayaran?tab=belum",
+      tag: `bukti-${saleIds[0]}`,
+    });
+  } catch (error) {
+    console.error("[push] notifikasi bukti bayar gagal:", error instanceof Error ? error.message : error);
+  }
+}
+
 /** Transfer nota sudah masuk: kabari Admin untuk dikonfirmasi. Tidak pernah melempar error. */
 export async function notifyPaymentVerified(saleId: string) {
   if (!pushConfig().enabled) return;

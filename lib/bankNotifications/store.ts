@@ -264,8 +264,11 @@ export async function bankMatchForSale(saleId: string) {
 /** Nota yang transfernya sudah cocok dengan uang masuk bank. */
 export async function verifiedSaleIds(saleIds: string[]): Promise<Set<string>> {
   if (!saleIds.length) return new Set();
-  const rows = await prisma.bankNotification.findMany({ where: { status: "cocok", salesRecordId: { in: saleIds } }, select: { salesRecordId: true } });
-  return new Set(rows.map((r) => r.salesRecordId!).filter(Boolean));
+  const [rows, proofs] = await Promise.all([
+    prisma.bankNotification.findMany({ where: { status: "cocok", salesRecordId: { in: saleIds } }, select: { salesRecordId: true } }),
+    prisma.paymentProof.findMany({ where: { status: "disetujui", salesRecordId: { in: saleIds } }, select: { salesRecordId: true } }),
+  ]);
+  return new Set([...rows.map((r) => r.salesRecordId!), ...proofs.map((p) => p.salesRecordId)].filter(Boolean));
 }
 
 const PAID_DAYS = 14;
@@ -300,6 +303,15 @@ async function verifiedRecent(onlyUnconfirmed: boolean) {
   });
   const byId = new Map<string, { at: Date; amount: number; confirmedAt: Date | null; confirmedByName: string | null }>();
   for (const r of rows) if (!byId.has(r.salesRecordId!)) byId.set(r.salesRecordId!, { at: r.matchedAt ?? r.postedAt, amount: num(r.amount), confirmedAt: r.confirmedAt, confirmedByName: r.confirmedByName });
+  // Bukti bayar yang disetujui Owner = sudah dibayar dan sudah dikonfirmasi.
+  if (!onlyUnconfirmed) {
+    const proofs = await prisma.paymentProof.findMany({
+      where: { status: "disetujui", reviewedAt: { gt: new Date(Date.now() - PAID_DAYS * 86_400_000) } },
+      orderBy: { reviewedAt: "desc" }, take: 500,
+      select: { salesRecordId: true, reviewedAt: true, amount: true, reviewedByName: true },
+    });
+    for (const p of proofs) if (!byId.has(p.salesRecordId)) byId.set(p.salesRecordId, { at: p.reviewedAt!, amount: num(p.amount), confirmedAt: p.reviewedAt, confirmedByName: p.reviewedByName ? `${p.reviewedByName} (bukti bayar)` : "Owner (bukti bayar)" });
+  }
   return byId;
 }
 
@@ -393,7 +405,11 @@ export async function countShippable() {
 
 const UNPAID_DAYS = 7;
 
-export type UnpaidRow = { saleId: string; transactionNumber: string | null; customerName: string; approvalStatus: string; expected: number; at: string; dayKey: string };
+export type UnpaidRow = {
+  saleId: string; transactionNumber: string | null; customerName: string; approvalStatus: string; expected: number; at: string; dayKey: string;
+  /** Bukti bayar terakhir yang diunggah Admin, bila ada. */
+  proof: { id: string; url: string; status: string; uploadedByName: string | null; uploadedAt: string; reviewedByName: string | null } | null;
+};
 
 /** Nota TF/QRIS (termasuk draft) 7 hari terakhir yang belum cocok dengan uang masuk bank. */
 export async function listUnpaid(): Promise<UnpaidRow[]> {
@@ -412,16 +428,62 @@ export async function listUnpaid(): Promise<UnpaidRow[]> {
     prisma.bankNotification.findMany({ where: { status: "cocok", salesRecordId: { not: null }, postedAt: { gte: new Date(since.getTime() - 86_400_000) } }, select: { salesRecordId: true } }),
   ]);
   const paidIds = new Set(paid.map((p) => p.salesRecordId));
+  const proofs = await prisma.paymentProof.findMany({ where: { salesRecordId: { in: rows.map((r) => r.id) } }, orderBy: { uploadedAt: "desc" } });
+  const proofBySale = new Map<string, (typeof proofs)[number]>();
+  for (const p of proofs) if (!proofBySale.has(p.salesRecordId)) proofBySale.set(p.salesRecordId, p);
   const out: UnpaidRow[] = [];
   for (const r of rows) {
-    if (paidIds.has(r.id)) continue;
+    const proof = proofBySale.get(r.id);
+    if (paidIds.has(r.id) || proof?.status === "disetujui") continue;
     const expected = expectedTransferAmount({
       id: r.id, paymentMethod: r.paymentMethod, total: num(r.total), initialPaymentAmount: num(r.initialPaymentAmount),
       initialPaymentMethod: r.initialPaymentMethod, paymentSplits: r.paymentSplits, at: r.transactionAt ?? r.createdAt,
     });
     if (!expected) continue;
     const at = r.transactionAt ?? r.createdAt;
-    out.push({ saleId: r.id, transactionNumber: r.transactionNumber, customerName: r.customerName, approvalStatus: r.approvalStatus, expected, at: at.toISOString(), dayKey: new Date(at.getTime() + 7 * 3600_000).toISOString().slice(0, 10) });
+    out.push({ saleId: r.id, transactionNumber: r.transactionNumber, customerName: r.customerName, approvalStatus: r.approvalStatus, expected, at: at.toISOString(), dayKey: new Date(at.getTime() + 7 * 3600_000).toISOString().slice(0, 10),
+      proof: proof ? { id: proof.id, url: proof.url, status: proof.status, uploadedByName: proof.uploadedByName, uploadedAt: proof.uploadedAt.toISOString(), reviewedByName: proof.reviewedByName } : null });
   }
   return out.sort((a, b) => b.at.localeCompare(a.at));
+}
+
+// ---------- Bukti bayar manual (Admin unggah, Owner setujui) ----------
+
+/** Admin mengunggah bukti bayar untuk nota yang belum terdeteksi dari notifikasi bank. */
+export async function uploadPaymentProof(saleIds: string[], url: string, actor: Actor) {
+  const sales = await prisma.salesRecord.findMany({
+    where: { id: { in: saleIds }, ...liveSale },
+    select: { id: true, paymentMethod: true, total: true, initialPaymentAmount: true, initialPaymentMethod: true, paymentSplits: true, transactionAt: true, createdAt: true },
+  });
+  if (sales.length !== saleIds.length) throw new BankNotificationError("Nota tidak ditemukan atau sudah dibatalkan.", 404);
+  const paid = await verifiedSaleIds(saleIds);
+  if (paid.size) throw new BankNotificationError("Nota ini sudah tercatat dibayar.", 409);
+  await prisma.paymentProof.updateMany({ where: { salesRecordId: { in: saleIds }, status: "menunggu" }, data: { status: "diganti" } });
+  await prisma.paymentProof.createMany({
+    data: sales.map((r) => ({
+      salesRecordId: r.id, url, uploadedById: actor.id, uploadedByName: actor.name,
+      amount: expectedTransferAmount({ id: r.id, paymentMethod: r.paymentMethod, total: num(r.total), initialPaymentAmount: num(r.initialPaymentAmount), initialPaymentMethod: r.initialPaymentMethod, paymentSplits: r.paymentSplits, at: r.transactionAt ?? r.createdAt }) ?? num(r.total),
+    })),
+  });
+  void import("@/lib/push/notify").then((m) => m.notifyPaymentProofUploaded(saleIds)).catch(() => undefined);
+}
+
+/** Owner menyetujui atau menolak bukti bayar. Setuju = sudah dibayar dan dikonfirmasi; draft ikut dipublish. */
+export async function reviewPaymentProof(saleIds: string[], approve: boolean, actor: Actor) {
+  const pending = await prisma.paymentProof.findMany({ where: { salesRecordId: { in: saleIds }, status: "menunggu" }, select: { id: true, salesRecordId: true } });
+  if (!pending.length) throw new BankNotificationError("Tidak ada bukti bayar yang menunggu.", 404);
+  const ids = pending.map((p) => p.salesRecordId);
+  if (approve) {
+    const drafts = await prisma.salesRecord.findMany({ where: { id: { in: ids }, approvalStatus: "draft" }, select: { id: true } });
+    if (drafts.length) {
+      const { publishDraftSale } = await import("@/lib/sales/publishDraft");
+      for (const d of drafts) await publishDraftSale(d.id);
+    }
+  }
+  await prisma.paymentProof.updateMany({
+    where: { id: { in: pending.map((p) => p.id) } },
+    data: { status: approve ? "disetujui" : "ditolak", reviewedByName: actor.name, reviewedAt: new Date() },
+  });
+  if (approve) void import("@/lib/push/notify").then((m) => m.notifyReadyToShip(ids)).catch(() => undefined);
+  return { count: pending.length };
 }

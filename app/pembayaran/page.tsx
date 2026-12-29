@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { hasRole } from "@/lib/auth/roles";
 import { formatCurrency } from "@/lib/currency";
 import { listPaid, listUnpaid, rematchOpen, type PaidRow, type UnpaidRow } from "@/lib/bankNotifications/store";
-import { ConfirmPaidButton, PublishDraftButton } from "@/components/bankNotifications/BankNotificationActions";
+import { ConfirmPaidButton, PublishDraftButton, ReviewProofButtons, UploadProofButton } from "@/components/bankNotifications/BankNotificationActions";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +44,7 @@ export default async function PembayaranPage({ searchParams }: Props) {
   if (user.id === "unauthenticated") redirect("/login");
   if (!hasRole(user, "ADMIN") && user.role !== "OWNER") redirect("/no-access");
   const params = await searchParams;
-  if (params.tab === "belum") return <UnpaidView />;
+  if (params.tab === "belum") return <UnpaidView isOwner={user.role === "OWNER"} />;
   const all = params.lihat === "semua";
   const canConfirm = hasRole(user, "ADMIN") || user.role === "OWNER";
   await rematchOpen().catch(() => undefined);
@@ -118,13 +118,14 @@ function PaymentTabs({ active }: { active: "sudah" | "belum" }) {
   );
 }
 
-type UnpaidGroup = { key: string; customerName: string; total: number; lastAt: string; notas: UnpaidRow[]; draft: boolean };
+type UnpaidGroup = { key: string; customerName: string; total: number; lastAt: string; notas: UnpaidRow[]; draft: boolean; proof: UnpaidRow["proof"] };
 
 function groupUnpaid(list: UnpaidRow[]): UnpaidGroup[] {
   const map = new Map<string, UnpaidGroup>();
   for (const row of list) {
     const key = row.customerName.trim().toLowerCase();
-    const g = map.get(key) ?? { key, customerName: row.customerName, total: 0, lastAt: row.at, notas: [], draft: false };
+    const g = map.get(key) ?? { key, customerName: row.customerName, total: 0, lastAt: row.at, notas: [], draft: false, proof: null };
+    if (row.proof && (!g.proof || row.proof.uploadedAt > g.proof.uploadedAt)) g.proof = row.proof;
     g.total += row.expected;
     g.notas.push(row);
     if (row.at > g.lastAt) g.lastAt = row.at;
@@ -135,7 +136,7 @@ function groupUnpaid(list: UnpaidRow[]): UnpaidGroup[] {
 }
 
 /** Nota TF/QRIS 7 hari terakhir yang belum ada uang masuknya. */
-async function UnpaidView() {
+async function UnpaidView({ isOwner }: { isOwner: boolean }) {
   const rows = await listUnpaid();
   const days = Array.from(new Set(rows.map((r) => r.dayKey)));
   return (
@@ -143,7 +144,7 @@ async function UnpaidView() {
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
         <header>
           <h1 className="text-2xl font-bold text-slate-900">Pembayaran</h1>
-          <p className="mt-1 text-sm text-slate-700">Nota transfer/QRIS (termasuk draft) 7 hari terakhir yang belum ada uang masuknya di rekening. Begitu transfer masuk dengan nominal yang sama, nota pindah ke Sudah dibayar.</p>
+          <p className="mt-1 text-sm text-slate-700">Nota transfer/QRIS (termasuk draft) 7 hari terakhir yang belum ada uang masuknya di rekening. Kalau customer sudah kirim bukti transfer, tekan Upload bukti; {isOwner ? "Anda yang menyetujui" : "Owner yang menyetujui"}, lalu nota pindah ke Sudah dibayar dan Siap Dikirim.</p>
         </header>
         <PaymentTabs active="belum" />
         {!rows.length && <p className="rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-700">Semua nota transfer sudah dibayar.</p>}
@@ -154,15 +155,25 @@ async function UnpaidView() {
               <h2 id={`belum-${day}`} className="text-sm font-bold text-slate-900">{dayLabel(day)} <span className="font-normal text-slate-600">· {groups.length} customer</span></h2>
               <ul className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 bg-white">
                 {groups.map((g) => (
-                  <li key={g.key} className="flex items-center gap-3 px-4 py-2.5">
-                    <div className="min-w-0 flex-1">
+                  <li key={g.key} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 px-4 py-2.5">
+                    <div className="min-w-48 flex-1">
                       <p className="truncate text-sm font-semibold text-slate-900">
                         {g.customerName}
                         {g.draft && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">Draft</span>}
                       </p>
                       <p className="truncate text-xs text-slate-600"><span className="font-semibold text-slate-900">{formatCurrency(g.total)}</span> · nota {TIME.format(new Date(g.lastAt))}</p>
+                      {g.proof && (
+                        <p className="mt-0.5 truncate text-xs">
+                          <a href={g.proof.url} target="_blank" rel="noreferrer" className="font-semibold text-brand-800 underline">Lihat bukti</a>
+                          <span className={g.proof.status === "ditolak" ? "text-red-700" : "text-slate-600"}>
+                            {" · "}{g.proof.status === "ditolak" ? `Ditolak${g.proof.reviewedByName ? ` ${g.proof.reviewedByName}` : ""}` : `dari ${g.proof.uploadedByName ?? "Admin"}, menunggu Owner`}
+                          </span>
+                        </p>
+                      )}
                     </div>
-                    <span className="shrink-0 rounded bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">Menunggu transfer</span>
+                    {g.proof?.status === "menunggu"
+                      ? (isOwner ? <ReviewProofButtons saleIds={g.notas.map((n) => n.saleId)} /> : <UploadProofButton saleIds={g.notas.map((n) => n.saleId)} again />)
+                      : <UploadProofButton saleIds={g.notas.map((n) => n.saleId)} again={g.proof?.status === "ditolak"} />}
                   </li>
                 ))}
               </ul>

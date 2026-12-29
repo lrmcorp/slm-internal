@@ -35,4 +35,5 @@ export const PUSH_AUDIENCE = {
   deliveryOrderBacklog: ["OWNER"],
   paymentVerified: ["ADMIN"],
   readyToShip: ["DELIVERY_DRIVER"],
+  paymentProof: ["OWNER"],
 } as const;

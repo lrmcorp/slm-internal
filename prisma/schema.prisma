@@ -1837,3 +1837,20 @@ model BankNotification {
   @@index([status, postedAt])
   @@index([salesRecordId])
 }
+
+/// Bukti bayar yang diunggah Admin untuk nota transfer yang belum terdeteksi dari notifikasi bank. Owner menyetujui manual.
+model PaymentProof {
+  id              String    @id @default(cuid())
+  salesRecordId   String
+  url             String
+  amount          Decimal   @db.Decimal(18, 2)
+  status          String    @default("menunggu") // menunggu | disetujui | ditolak
+  uploadedById    String?
+  uploadedByName  String?
+  uploadedAt      DateTime  @default(now())
+  reviewedByName  String?
+  reviewedAt      DateTime?
+
+  @@index([salesRecordId])
+  @@index([status, uploadedAt])
+}
