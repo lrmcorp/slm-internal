@@ -1,0 +1,108 @@
+name: SLM · Build APK Android (di VPS)
+# Dijalankan manual. APK dibangun di VPS dengan kunci rilis yang hanya ada di sana (/root/android-keystore/<brand>/);
+# kunci dan kata sandinya tidak pernah keluar dari VPS atau tercetak di log. APK hasilnya diunggah sebagai artifact.
+on:
+  workflow_dispatch:
+    inputs:
+      brand:
+        description: "slm atau ankjy"
+        default: slm
+        required: true
+      ganti_kunci:
+        description: "Sengaja ganti kunci (APK tidak bisa jadi update; HP pasang ulang sekali)"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    environment: cctv-production
+    steps:
+      - name: Build di VPS
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+          BRAND: ${{ inputs.brand }}
+          GANTI_KUNCI: ${{ inputs.ganti_kunci }}
+          REF: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$BRAND" in slm|ankjy) ;; *) echo "brand harus slm atau ankjy"; exit 1;; esac
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          SSH="ssh -i $HOME/.ssh/deploy -p $VPS_PORT $VPS_USER@$VPS_HOST"
+          $SSH "BRAND=$BRAND REF=$REF GANTI_KUNCI=$GANTI_KUNCI bash -s" <<'REMOTE'
+          set -euo pipefail
+          keys="/root/android-keystore/$BRAND"
+          if [ ! -f "$keys/keystore.properties" ]; then
+            # Cari letak kunci lain (nama file saja, isinya tidak pernah dibaca ke log).
+            found="$(find / -xdev \( -path /proc -o -path /sys -o -path '/var/lib/docker/overlay2' \) -prune -o \( -name '*.jks' -o -name '*.keystore' -o -name 'keystore.properties' \) -print 2>/dev/null | grep -v -E '/(node_modules|\.gradle|\.android)/' | head -20)"
+            echo "Kunci rilis $BRAND tidak ada di $keys. File kunci yang ditemukan di VPS:"; echo "${found:-(tidak ada)}"
+            dir="$(printf '%s\n' "$found" | grep -E "/$BRAND/keystore.properties\$|/keystore/keystore.properties\$|/android-keystore/keystore.properties\$" | head -1 | xargs -r dirname)"
+            [ -n "$dir" ] && grep -q "^storeFile=" "$dir/keystore.properties" 2>/dev/null || { echo "Build dihentikan supaya tidak memakai kunci debug."; exit 1; }
+            echo "Memakai kunci di $dir"; keys="$dir"
+            if [ "$GANTI_KUNCI" = "true" ]; then
+              # Kunci ini menjadi kunci tetap brand: build berikutnya memakai folder bawaan dan wajib sama.
+              mkdir -p "/root/android-keystore/$BRAND" && chmod 700 "/root/android-keystore/$BRAND"
+              cp -a "$dir/." "/root/android-keystore/$BRAND/" && find "/root/android-keystore/$BRAND" -type f -exec chmod 600 {} +
+              echo "Kunci disalin ke /root/android-keystore/$BRAND sebagai kunci tetap."
+            fi
+          fi
+          work=/root/apk-build
+          rm -rf "$work" && mkdir -p "$work"
+          trap 'rm -rf "$work/src/android/keystore"' EXIT
+          git clone -q https://github.com/lrmcorp/slm-internal.git "$work/src"
+          git -C "$work/src" checkout -q "$REF"
+          mkdir -p "$work/src/android/keystore/$BRAND"
+          cp -a "$keys/." "$work/src/android/keystore/$BRAND/"
+          # Tanda tangan harus sama dengan APK yang sudah dipasang di HP, supaya bisa dipasang sebagai update.
+          url=https://mkr.lrmslm.com/downloads/slm-android.apk; [ "$BRAND" = ankjy ] && url=https://ankjy.lrmslm.com/downloads/ankjy-android.apk
+          curl -fsSL "$url" -o "$work/src/android/old.apk" || true
+          set +e
+          docker run --rm -v "$work/src/android:/project" -v /root/.gradle-apk-cache:/root/.gradle -w /project ghcr.io/cirruslabs/android-sdk:35 bash -c "
+            chmod +x gradlew && ./gradlew --no-daemon -q assembleRelease -Pbrand=$BRAND || exit 1
+            bt=\$(ls -d \$ANDROID_HOME/build-tools/*/ | sort -V | tail -1)
+            \${bt}apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk | grep -m1 'SHA-256' | sed 's/.*: //' > new.sha
+            [ -s old.apk ] && \${bt}apksigner verify --print-certs old.apk | grep -m1 'SHA-256' | sed 's/.*: //' > old.sha
+            true" 2>&1 | grep -v -i "password" | tail -30
+          build_status=${PIPESTATUS[0]}
+          set -e
+          rm -rf "$work/src/android/keystore"
+          [ "$build_status" = 0 ] || { echo "Build gagal (kode $build_status)."; exit 1; }
+          apk="$work/src/android/app/build/outputs/apk/release/app-release.apk"
+          [ -f "$apk" ] || { echo "APK tidak terbentuk."; exit 1; }
+          cp "$apk" "$work/$BRAND-android.apk"
+          new="$(cat "$work/src/android/new.sha" 2>/dev/null || true)"; old="$(cat "$work/src/android/old.sha" 2>/dev/null || true)"
+          echo "Sertifikat APK baru : ${new:-tidak terbaca}"
+          echo "Sertifikat APK lama : ${old:-tidak terbaca}"
+          [ -n "$new" ] || { echo "Tanda tangan APK baru tidak terbaca."; exit 1; }
+          if [ -n "$old" ] && [ "$new" != "$old" ]; then
+            if [ "$GANTI_KUNCI" = "true" ]; then echo "Tanda tangan beda dan memang disengaja: HP perlu menghapus aplikasi lama sekali."
+            else echo "TANDA TANGAN BEDA: APK ini tidak bisa dipasang sebagai update. Dihentikan."; exit 1; fi
+          fi
+          ls -l "$work/$BRAND-android.apk" | awk '{print "Ukuran:", $5, "byte"}'
+          REMOTE
+          scp -i ~/.ssh/deploy -P "$VPS_PORT" "$VPS_USER@$VPS_HOST:/root/apk-build/$BRAND-android.apk" "./$BRAND-android.apk"
+          $SSH "rm -rf /root/apk-build"
+      - name: Terbitkan sebagai release (APK memang publik di /downloads)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRAND: ${{ inputs.brand }}
+        run: |
+          tag="$BRAND-android-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" "./$BRAND-android.apk" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "APK $BRAND (build $GITHUB_RUN_NUMBER)" --notes "Dibangun di VPS dari ${GITHUB_SHA::7}." --prerelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.brand }}-android-apk
+          path: ${{ inputs.brand }}-android.apk
+          retention-days: 7

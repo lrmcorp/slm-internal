@@ -315,3 +315,63 @@ export async function announceOnCctv(text: string, channels?: number[], report?:
     return `CCTV tidak terjangkau: ${error instanceof Error ? error.message : String(error)}`;
   }
 }
+
+/** "Sudah dibayar", isi: "<no nota> - <customer> - transfer terverifikasi". Tanpa nominal. */
+export function paymentVerifiedMessage(input: { transactionNumber?: string | null; customerName: string }) {
+  const parts = [input.transactionNumber?.trim(), input.customerName.trim() || "Customer"].filter(Boolean);
+  return { title: "Sudah dibayar", body: `${parts.join(" - ")} - transfer terverifikasi` };
+}
+
+/** Tim packing: "Siap dikirim", isi: "<no nota> - <customer> - dikonfirmasi Admin". Tanpa nominal. */
+export function readyToShipMessage(input: { transactionNumber?: string | null; customerName: string }) {
+  const parts = [input.transactionNumber?.trim(), input.customerName.trim() || "Customer"].filter(Boolean);
+  return { title: "Siap dikirim", body: `${parts.join(" - ")} - sudah dibayar, dikonfirmasi Admin` };
+}
+
+/** Admin mengonfirmasi pembayaran: kabari tim packing. Tidak pernah melempar error. */
+export async function notifyReadyToShip(saleIds: string[]) {
+  if (!pushConfig().enabled || !saleIds.length) return;
+  try {
+    const sales = await prisma.salesRecord.findMany({
+      where: { id: { in: saleIds }, isTestTransaction: false, approvalStatus: { not: "cancelled" } },
+      select: { id: true, transactionNumber: true, customerName: true },
+    });
+    for (const sale of sales) {
+      await sendPushToRoles(PUSH_AUDIENCE.readyToShip, { ...readyToShipMessage(sale), url: "/delivery-orders/siap-dikirim", tag: `kirim-${sale.id}` });
+    }
+  } catch (error) {
+    console.error("[push] notifikasi siap dikirim gagal:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Admin mengunggah bukti bayar: kabari Owner untuk disetujui. Tidak pernah melempar error. */
+export async function notifyPaymentProofUploaded(saleIds: string[]) {
+  if (!pushConfig().enabled || !saleIds.length) return;
+  try {
+    const sales = await prisma.salesRecord.findMany({ where: { id: { in: saleIds } }, select: { id: true, customerName: true } });
+    const name = sales[0]?.customerName ?? "customer";
+    await sendPushToRoles(PUSH_AUDIENCE.paymentProof, {
+      title: "Bukti bayar perlu dicek",
+      body: `${name}${sales.length > 1 ? ` (${sales.length} nota)` : ""} - Admin mengunggah bukti bayar`,
+      url: "/pembayaran?tab=belum",
+      tag: `bukti-${saleIds[0]}`,
+    });
+  } catch (error) {
+    console.error("[push] notifikasi bukti bayar gagal:", error instanceof Error ? error.message : error);
+  }
+}
+
+/** Transfer nota sudah masuk: kabari Admin untuk dikonfirmasi. Tidak pernah melempar error. */
+export async function notifyPaymentVerified(saleId: string) {
+  if (!pushConfig().enabled) return;
+  try {
+    const sale = await prisma.salesRecord.findUnique({
+      where: { id: saleId },
+      select: { transactionNumber: true, customerName: true, isTestTransaction: true, approvalStatus: true },
+    });
+    if (!sale || sale.isTestTransaction || sale.approvalStatus === "cancelled") return;
+    await sendPushToRoles(PUSH_AUDIENCE.paymentVerified, { ...paymentVerifiedMessage(sale), url: "/pembayaran", tag: `bayar-${saleId}` });
+  } catch (error) {
+    console.error("[push] notifikasi uang masuk gagal:", error instanceof Error ? error.message : error);
+  }
+}

@@ -19,6 +19,8 @@ type Props = {
   showDayTotals?: boolean;
   /** Qty per barang (kode huruf kecil) per nota yang terjual melebihi stok. */
   stockShortage?: Record<string, Record<string, number>>;
+  /** Nota yang transfernya sudah cocok dengan uang masuk bank. */
+  paidVerifiedIds?: string[];
   /** Total per hari dari seluruh nota yang cocok dengan filter (bukan hanya halaman ini). */
   dayTotals?: Record<string, { count: number; total: number }>;
   /** Halaman Draft: pembuat penjualan boleh melanjutkan draft walau tanpa hak kelola penjualan. */
@@ -341,6 +343,14 @@ function ExpandButton({
 }
 
 /** Tanda barang yang terjual melebihi stok (stok kosong tapi tetap jadi penjualan). */
+function PaidVerifiedBadge() {
+  return (
+    <span title="Sudah dibayar: transfer sudah masuk ke rekening dan terverifikasi" className="whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+      Sudah dibayar ✓
+    </span>
+  );
+}
+
 function EmptyStockBadge({ shortage }: { shortage?: Record<string, number> }) {
   const count = shortage ? Object.keys(shortage).length : 0;
   if (!count) return null;
@@ -479,7 +489,9 @@ export function SalesHistoryList({
   maskedSaleIds = [],
   printApprovedIds = [],
   canCopy = false,
+  paidVerifiedIds = [],
 }: Props) {
+  const paidVerified = new Set(paidVerifiedIds);
   const [expandedSaleId, setExpandedSaleId] = useState<string | null>(null);
   const columnCount = canViewTransactionNumber ? 9 : 8;
   const toggle = (id: string) =>
@@ -533,6 +545,7 @@ export function SalesHistoryList({
                 )}
                 {sale.stockReleaseStatus !== "released" && sale.stockReleaseStatus !== "already_released" && stockReleaseBadge(sale)}
                 <EmptyStockBadge shortage={stockShortage[sale.id]} />
+                {paidVerified.has(sale.id) && <PaidVerifiedBadge />}
                 {!sale.isPrinted && sale.source === "MJ" && <Badge value="Belum Cetak" tone="slate" />}
               </div>
               <p className="mt-1 truncate text-[11px] text-slate-500">
@@ -733,6 +746,7 @@ export function SalesHistoryList({
                         )}
                         {stockProblem && stockReleaseBadge(sale)}
                         <EmptyStockBadge shortage={stockShortage[sale.id]} />
+                        {paidVerified.has(sale.id) && <PaidVerifiedBadge />}
                         <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${delivery.className}`}>{delivery.label}</span>
                         {sale.doPackingStatus === "sudah" && sale.doStatus !== "selesai" && sale.doStatus !== "selesai_setengah" && (
                           <span className="text-xs font-semibold text-brand-800">Dipacking</span>

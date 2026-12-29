@@ -1,0 +1,58 @@
+name: CCTV · Setel kanal DVR
+# Dijalankan manual. Menulis CCTV_CHANNELS (mis. "1-16", atau kosong = hanya kamera yang alamatnya diisi) ke cctv/.env
+# di VPS, lalu menyalakan ulang stack CCTV saja. Alamat DVR dan kata sandi tidak dibaca atau dicetak.
+on:
+  workflow_dispatch:
+    inputs:
+      channels:
+        description: 'Kanal DVR, mis. 1-16 atau 1,2,5-8. Kosongkan untuk kembali ke 3 kamera.'
+        required: false
+        default: '1-16'
+permissions:
+  contents: read
+concurrency:
+  group: cctv-production-deploy
+  cancel-in-progress: false
+jobs:
+  set-channels:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: cctv-production
+    steps:
+      - name: Tulis CCTV_CHANNELS dan nyalakan ulang stack CCTV
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST || secrets.CCTV_VPS_HOST }}
+          VPS_PORT: ${{ secrets.VPS_PORT || secrets.CCTV_VPS_PORT }}
+          VPS_USER: ${{ secrets.VPS_USER || secrets.CCTV_VPS_USER }}
+          VPS_KEY: ${{ secrets.VPS_SSH_KEY || secrets.CCTV_VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS || secrets.CCTV_VPS_KNOWN_HOSTS }}
+          CHANNELS: ${{ inputs.channels }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for variable in VPS_HOST VPS_PORT VPS_USER; do
+            printf -v "$variable" '%s' "$(printf '%s' "${!variable}" | tr -d '[:space:]')"
+          done
+          CHANNELS="$(printf '%s' "$CHANNELS" | tr -d '[:space:]')"
+          if [ -n "$CHANNELS" ] && ! printf '%s' "$CHANNELS" | grep -Eq '^[0-9]{1,2}(-[0-9]{1,2})?(,[0-9]{1,2}(-[0-9]{1,2})?)*$'; then
+            echo "Format kanal tidak valid: $CHANNELS"; exit 1
+          fi
+          echo "Kanal yang ditulis: ${CHANNELS:-kosong (3 kamera)}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$VPS_KEY" > ~/.ssh/cctv_deploy && chmod 600 ~/.ssh/cctv_deploy
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/cctv_deploy -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" "CHANNELS='$CHANNELS' bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd /opt/slm/cctv
+          [ -f .env ] || { echo "cctv/.env belum ada"; exit 1; }
+          backup=".env.bak-$(date +%Y%m%d-%H%M%S)" && cp -p .env "$backup" && chmod 600 "$backup"
+          grep -v -E '^(export )?CCTV_CHANNELS=' .env > .env.next || true
+          printf 'CCTV_CHANNELS=%s\n' "$CHANNELS" >> .env.next
+          cat .env.next > .env && rm -f .env.next && chmod 600 .env
+          echo "CCTV_CHANNELS sekarang: ${CHANNELS:-kosong}"
+          docker compose up -d
+          sleep 40
+          docker compose ps --format '{{.Name}} | {{.State}} | {{.Status}}'
+          echo "== Stream yang terdaftar di go2rtc"
+          docker compose exec -T go2rtc sh -c 'wget -qO- http://127.0.0.1:1984/api/streams 2>/dev/null' | grep -o '"ch[0-9]*"' | sort -u | tr '\n' ' '; echo
+          REMOTE

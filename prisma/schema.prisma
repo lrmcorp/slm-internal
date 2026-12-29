@@ -17,6 +17,7 @@ enum Role {
   VIEWER
   GUDANG
   TOKO_BAWAH
+  HP_BANK
 }
 
 enum ApprovalStatus {
@@ -1794,4 +1795,62 @@ model TokoBawahPurchaseRequest {
   note          String?
   requests      TokoBawahRequest[]
   createdAt     DateTime           @default(now())
+}
+
+/// HP yang meneruskan notifikasi bank (aplikasi Android SLM). Token hanya disimpan sebagai hash.
+model BankNotificationDevice {
+  id            String             @id @default(cuid())
+  name          String
+  tokenHash     String             @unique
+  createdById   String
+  createdByName String
+  lastSeenAt    DateTime?
+  revokedAt     DateTime?
+  createdAt     DateTime           @default(now())
+  notifications BankNotification[]
+}
+
+/// Notifikasi uang masuk dari aplikasi bank di HP. status: cocok | perlu_dicek | diabaikan.
+/// title/text dihapus setelah 90 hari; nominal, jam, dan nota pasangannya tetap.
+model BankNotification {
+  id               String                 @id @default(cuid())
+  deviceId         String
+  device           BankNotificationDevice @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  packageName      String
+  title            String?
+  text             String?
+  postedAt         DateTime
+  amount           Decimal                @db.Decimal(18, 2)
+  direction        String
+  senderName       String?
+  dedupeKey        String                 @unique
+  status           String                 @default("perlu_dicek")
+  salesRecordId    String?
+  candidateSaleIds Json?
+  matchedByName    String?
+  matchedAt        DateTime?
+  /// Admin menekan Konfirmasi di menu Sudah Dibayar: nota hilang dari daftar.
+  confirmedAt      DateTime?
+  confirmedByName  String?
+  createdAt        DateTime               @default(now())
+
+  @@index([status, postedAt])
+  @@index([salesRecordId])
+}
+
+/// Bukti bayar yang diunggah Admin untuk nota transfer yang belum terdeteksi dari notifikasi bank. Owner menyetujui manual.
+model PaymentProof {
+  id              String    @id @default(cuid())
+  salesRecordId   String
+  url             String
+  amount          Decimal   @db.Decimal(18, 2)
+  status          String    @default("menunggu") // menunggu | disetujui | ditolak
+  uploadedById    String?
+  uploadedByName  String?
+  uploadedAt      DateTime  @default(now())
+  reviewedByName  String?
+  reviewedAt      DateTime?
+
+  @@index([salesRecordId])
+  @@index([status, uploadedAt])
 }
