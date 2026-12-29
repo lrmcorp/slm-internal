@@ -31,18 +31,17 @@ def read_env(path):
     return video, speaker
 
 
-def ask(host, port, uri, auth=None, seq=1):
+def ask(conn, uri, auth=None, seq=1):
     request = f"DESCRIBE {uri} RTSP/1.0\r\nCSeq: {seq}\r\nAccept: application/sdp\r\n"
     if auth:
         request += f"Authorization: {auth}\r\n"
-    with socket.create_connection((host, port), timeout=8) as conn:
-        conn.sendall((request + "\r\n").encode())
-        data = b""
-        while b"\r\n\r\n" not in data and len(data) < 65536:
-            part = conn.recv(4096)
-            if not part:
-                break
-            data += part
+    conn.sendall((request + "\r\n").encode())
+    data = b""
+    while b"\r\n\r\n" not in data and len(data) < 65536:
+        part = conn.recv(4096)
+        if not part:
+            break
+        data += part
     return data.decode("utf-8", "replace")
 
 
@@ -55,8 +54,11 @@ def login(url, channel):
     """Kode RTSP setelah login: 200 diterima, 401 ditolak, 404 kanal tidak ada."""
     uri = f"rtsp://{url.hostname}:{url.port or 554}" + PATH.sub(rf"\g<1>{channel}\g<2>", url.path)
     user, password = unquote(url.username), unquote(url.password or "")
+    conn = None
     try:
-        first = ask(url.hostname, url.port or 554, uri)
+        # Nonce dari DVR hanya berlaku di sambungan yang sama.
+        conn = socket.create_connection((url.hostname, url.port or 554), timeout=8)
+        first = ask(conn, uri)
         challenge = re.search(r"(?im)^WWW-Authenticate:\s*Digest (.+)$", first)
         if code(first) != "401" or not challenge:
             return code(first)
@@ -69,9 +71,12 @@ def login(url, channel):
             auth += f', qop=auth, nc=00000001, cnonce="{cnonce}", response="{md5(f"{ha1}:{nonce}:00000001:{cnonce}:auth:{ha2}")}"'
         else:
             auth += f', response="{md5(f"{ha1}:{nonce}:{ha2}")}"'
-        return code(ask(url.hostname, url.port or 554, uri, auth, 2))
+        return code(ask(conn, uri, auth, 2))
     except OSError as error:
         return type(error).__name__
+    finally:
+        if conn:
+            conn.close()
 
 
 def main():
@@ -89,12 +94,25 @@ def main():
     print("akun kamera semuanya sama" if len(streams) == 1 else f"ada {len(streams)} akun kamera yang berbeda")
     meaning = {"200": "diterima", "401": "login DITOLAK", "403": "tidak diizinkan", "404": "kanal tidak ada"}
     for label, url in streams.values():
-        working = next(n for n in sorted(video) if name(video[n]) == label)
-        for channel in range(1, 17):
+        working = [n for n in sorted(video) if name(video[n]) == label]
+        # DVR bisa mengunci alamat server setelah beberapa login gagal, jadi kanal yang sudah jalan diuji dulu dan
+        # percobaan berhenti setelah 4 penolakan.
+        answer = login(url, working[0])
+        print(f"akun {label} ke kanal {working[0]} (sudah jalan): {answer} {meaning.get(answer, '')}".rstrip())
+        if answer != "200":
+            print("Kanal yang sudah jalan pun gagal, jadi kanal lain tidak dicoba.")
+            continue
+        refused = 0
+        for channel in (n for n in range(1, 17) if n not in working):
+            time.sleep(1)
             answer = login(url, channel)
             print(f"akun {label} ke kanal {channel}: {answer} {meaning.get(answer, '')}".rstrip())
-            time.sleep(0.4)
-        print(f"akun {label} ke kanal {working} setelah semua percobaan: {login(url, working)}")
+            refused += answer in ("401", "403")
+            if refused >= 4:
+                print("Berhenti setelah 4 penolakan; sisanya tidak dicoba.")
+                break
+        time.sleep(1)
+        print(f"akun {label} ke kanal {working[0]} setelah percobaan: {login(url, working[0])}")
 
 
 if __name__ == "__main__":
