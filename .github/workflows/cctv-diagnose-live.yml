@@ -42,6 +42,13 @@ jobs:
             done
             echo
           done
+          echo "== Pesan error relay untuk kanal yang gagal (alamat dan sandi disamarkan)"
+          for ch in 101 102 501 1101 1501 1601 1401; do
+            out=$(docker exec cctvslm-go2rtc-1 sh -c "wget -S -qO /dev/null 'http://127.0.0.1:1984/api/frame.jpeg?src=ch$ch' 2>&1; wget -qO- 'http://127.0.0.1:1984/api/frame.jpeg?src=ch$ch' 2>&1 | head -c 300" 2>&1 | tr '\n' ' ' | sed -E 's#[a-z]+://[^ ]*@#URL://***@#g; s#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g' | tr -cd '[:print:]' | cut -c1-260)
+            echo "ch$ch: $out"
+          done
+          echo "== Log relay terakhir (disamarkan)"
+          docker logs --since 20m cctvslm-go2rtc-1 2>&1 | sed -E 's#[a-z]+://[^ ]*@#URL://***@#g; s#([0-9]{1,3}\.){3}[0-9]{1,3}#x.x.x.x#g' | tail -25 | cut -c1-240
           echo "== Kamera di dashboard CCTV (id | nama | status | terakhir terlihat)"
           docker exec cctvslm-web-1 php -r '$db = new PDO("sqlite:/app/database/database.sqlite"); foreach ($db->query("select id, name, status, last_seen_at from cameras order by id") as $r) echo $r["id"], " | ", $r["name"], " | ", $r["status"], " | ", $r["last_seen_at"], PHP_EOL;' 2>&1 | tail -40 || true
           echo "== Codec stream lewat relay (h264 = bisa realtime di semua browser)"
