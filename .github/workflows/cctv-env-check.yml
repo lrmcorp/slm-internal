@@ -99,6 +99,9 @@ jobs:
           SELECT 'HP aktif', d."revokedAt" IS NULL, to_char(d."lastSeenAt" AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI') FROM "BankNotificationDevice" d ORDER BY d."createdAt";
           SELECT 'notif tersimpan', n.status, to_char(n."postedAt" AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI') FROM "BankNotification" n WHERE n."createdAt" > now() - interval '2 days' ORDER BY n."createdAt" DESC LIMIT 8;
           SQL
+          echo "== Akses ke alamat notifikasi bank 2 hari (jam | status, tanpa IP)"
+          for f in /var/log/nginx/access.log /var/log/nginx/access.log.1; do [ -f "$f" ] && grep -h "bank-notifications" "$f"; done 2>/dev/null | awk '{ for (i=1;i<=NF;i++) if ($i ~ /^"(GET|POST)$/) { print $4, $i, $(i+1), $(i+3) } }' | sed 's/\[//' | tail -15 || true
+          ls /var/log/nginx 2>/dev/null | head -5 || true
           echo "== Diagnosa sinkron people (status HTTP dan pesan singkat)"
           docker exec cctvslm-people-1 python -c '
           import os, requests
