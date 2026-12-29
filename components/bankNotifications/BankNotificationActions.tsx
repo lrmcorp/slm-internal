@@ -43,6 +43,19 @@ export function ConfirmPaidButton({ saleIds }: { saleIds: string[] }) {
   );
 }
 
+/** Menu Sudah Dibayar: finalkan draft yang sudah dibayar tanpa membuka form; sekaligus konfirmasi. */
+export function PublishDraftButton({ saleIds }: { saleIds: string[] }) {
+  const { busy, error, run } = useAction();
+  return (
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <button type="button" disabled={busy} onClick={() => run("/api/bank-notifications/publish-draft", post({ saleIds }))} className={`${button} border border-brand-700 bg-white text-brand-800`}>
+        {busy ? "Mempublish..." : "Publish"}
+      </button>
+      {error && <span role="alert" className="max-w-56 text-right text-xs text-red-700">{error}</span>}
+    </span>
+  );
+}
+
 export type CandidateOption = { id: string; label: string };
 
 /** Pilih nota dari kandidat, ketik nomor nota, atau abaikan. */

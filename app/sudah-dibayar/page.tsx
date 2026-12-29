@@ -5,7 +5,7 @@ import { getCurrentUser } from "@/lib/auth/session";
 import { hasRole } from "@/lib/auth/roles";
 import { formatCurrency } from "@/lib/currency";
 import { listPaid, rematchOpen, type PaidRow } from "@/lib/bankNotifications/store";
-import { ConfirmPaidButton } from "@/components/bankNotifications/BankNotificationActions";
+import { ConfirmPaidButton, PublishDraftButton } from "@/components/bankNotifications/BankNotificationActions";
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +54,7 @@ export default async function SudahDibayarPage({ searchParams }: Props) {
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-6 sm:px-6">
         <header>
           <h1 className="text-2xl font-bold text-slate-900">Sudah Dibayar</h1>
-          <p className="mt-1 text-sm text-slate-700">Transfer customer yang sudah masuk ke rekening dan terverifikasi. {canConfirm ? "Tekan Konfirmasi setelah dicek, nota hilang dari daftar." : "Admin mengonfirmasi nota setelah dicek."}</p>
+          <p className="mt-1 text-sm text-slate-700">Transfer customer yang sudah masuk ke rekening dan terverifikasi. {canConfirm ? "Setelah dicek, tekan Konfirmasi (atau Publish untuk draft). Nota hilang dari daftar dan masuk Siap Dikirim tim packing." : "Admin mengonfirmasi nota setelah dicek."}</p>
         </header>
 
         <nav aria-label="Tampilan" className="flex gap-2">
@@ -84,14 +84,19 @@ export default async function SudahDibayarPage({ searchParams }: Props) {
                 {groupByCustomer(list).map((g) => (
                   <li key={g.key} className="flex items-center gap-3 px-4 py-2.5">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-semibold text-slate-900">{g.customerName}</p>
+                      <p className="truncate text-sm font-semibold text-slate-900">
+                        {g.customerName}
+                        {g.open.some((n) => n.approvalStatus === "draft") && <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">Draft</span>}
+                      </p>
                       <p className="truncate text-xs text-slate-600">
                         {canConfirm && <><span className="font-semibold text-emerald-800">{formatCurrency(g.notas.reduce((sum, n) => sum + n.amount, 0))}</span> · </>}uang masuk {TIME.format(new Date(g.lastAt))}
                       </p>
                     </div>
                     {!g.open.length
                       ? <span className="shrink-0 text-xs text-slate-600">Dikonfirmasi {g.confirmedByName ?? ""}</span>
-                      : canConfirm ? <ConfirmPaidButton saleIds={g.open.map((n) => n.saleId)} /> : <span className="shrink-0 text-xs text-slate-600">Menunggu Admin</span>}
+                      : g.open.some((n) => n.approvalStatus === "draft")
+                        ? <PublishDraftButton saleIds={g.open.map((n) => n.saleId)} />
+                        : <ConfirmPaidButton saleIds={g.open.map((n) => n.saleId)} />}
                   </li>
                 ))}
               </ul>

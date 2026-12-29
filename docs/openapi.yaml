@@ -1172,6 +1172,9 @@ paths:
   /api/bank-notifications/confirm-paid:
     post:
       summary: "Hanya Admin (dan Owner): konfirmasi nota di menu Sudah Dibayar supaya hilang dari daftar. Body {saleIds} (semua nota satu customer)."
+  /api/bank-notifications/publish-draft:
+    post:
+      summary: "Hanya Admin (dan Owner): publish draft yang sudah terverifikasi dibayar, sekaligus konfirmasi ke tim packing. Body {saleIds}."
   /api/bank-notifications/self-link:
     post:
       summary: "Akun HP Notifikasi Bank (atau Owner): hubungkan HP yang sedang dipakai. Mengembalikan token kirim-saja sekali."

@@ -112,7 +112,8 @@ async function salesAround(postedAt: Date): Promise<SaleForMatch[]> {
   const takenIds = taken.map((t) => t.salesRecordId!).filter(Boolean);
   const rows = await prisma.salesRecord.findMany({
     where: {
-      approvalStatus: { in: ["approved", "pending_approval"] },
+      // Draft ikut dicocokkan: Admin bisa mem-publish draft yang sudah dibayar dari menu Sudah Dibayar.
+      approvalStatus: { in: ["approved", "pending_approval", "draft"] },
       isTestTransaction: false,
       OR: [{ transactionAt: { gte: from, lte: to } }, { transactionAt: null, createdAt: { gte: from, lte: to } }],
       ...(takenIds.length ? { id: { notIn: takenIds } } : {}),
@@ -275,6 +276,8 @@ export type PaidRow = {
   customerName: string;
   verifiedAt: string;
   dayKey: string;
+  /** "draft" = belum dipublish; tombol Publish muncul di Sudah Dibayar. */
+  approvalStatus: string;
   /** Nominal uang masuk dari notifikasi bank. */
   amount: number;
   confirmedAt: string | null;
@@ -308,7 +311,7 @@ export async function listPaid(onlyUnconfirmed: boolean): Promise<PaidRow[]> {
   if (!verified.size) return [];
   const sales = await prisma.salesRecord.findMany({
     where: { id: { in: Array.from(verified.keys()) }, ...liveSale },
-    select: { id: true, transactionNumber: true, customerName: true, deliveryOrder: { select: { id: true, status: true, packingStatus: true } } },
+    select: { id: true, transactionNumber: true, customerName: true, approvalStatus: true, deliveryOrder: { select: { id: true, status: true, packingStatus: true } } },
   });
   return sales
     .map((sale) => {
@@ -317,6 +320,7 @@ export async function listPaid(onlyUnconfirmed: boolean): Promise<PaidRow[]> {
         saleId: sale.id,
         transactionNumber: sale.transactionNumber,
         customerName: sale.customerName,
+        approvalStatus: sale.approvalStatus,
         verifiedAt: v.at.toISOString(),
         dayKey: new Date(v.at.getTime() + 7 * 3600_000).toISOString().slice(0, 10),
         amount: v.amount,
@@ -339,6 +343,8 @@ export async function countPaidUnconfirmed() {
 
 /** Admin menekan Konfirmasi (satu customer bisa beberapa nota): nota hilang dari daftar Sudah Dibayar. */
 export async function confirmPaid(saleIds: string[], actor: Actor) {
+  const drafts = await prisma.salesRecord.count({ where: { id: { in: saleIds }, approvalStatus: "draft" } });
+  if (drafts) throw new BankNotificationError("Masih ada draft. Tekan Publish dulu, baru Konfirmasi.", 409);
   const result = await prisma.bankNotification.updateMany({
     where: { salesRecordId: { in: saleIds }, status: "cocok", confirmedAt: null },
     data: { confirmedAt: new Date(), confirmedByName: actor.name },
@@ -362,13 +368,13 @@ export async function listShippable(): Promise<PaidRow[]> {
   if (!verified.size) return [];
   const sales = await prisma.salesRecord.findMany({
     where: { id: { in: Array.from(verified.keys()) }, ...liveSale, ...openDo },
-    select: { id: true, transactionNumber: true, customerName: true, deliveryOrder: { select: { id: true, status: true, packingStatus: true } } },
+    select: { id: true, transactionNumber: true, customerName: true, approvalStatus: true, deliveryOrder: { select: { id: true, status: true, packingStatus: true } } },
   });
   return sales
     .map((sale) => {
       const v = verified.get(sale.id)!;
       return {
-        saleId: sale.id, transactionNumber: sale.transactionNumber, customerName: sale.customerName,
+        saleId: sale.id, transactionNumber: sale.transactionNumber, customerName: sale.customerName, approvalStatus: sale.approvalStatus,
         verifiedAt: v.at.toISOString(), dayKey: new Date(v.at.getTime() + 7 * 3600_000).toISOString().slice(0, 10),
         amount: 0, confirmedAt: v.confirmedAt?.toISOString() ?? null, confirmedByName: v.confirmedByName,
         deliveryOrderId: sale.deliveryOrder?.id ?? null, doStatus: sale.deliveryOrder?.status ?? null, packingStatus: sale.deliveryOrder?.packingStatus ?? null,
