@@ -61,6 +61,16 @@ jobs:
             echo "== Kamera #$id realtime lewat proxy lokal (127.0.0.1:8095)"
             curl -s -o /dev/null --max-time 6 -w "$fmt" -H "X-SLM-Token: $token" "http://127.0.0.1:8095/cameras/$id/realtime" || true
           done
+          echo "== Kamera tambahan #4-#16: realtime dan versi H.264 (3 detik tiap kamera)"
+          short='HTTP %{http_code} %{size_download}B'
+          for id in 4 5 6 7 8 9 10 11 12 13 14 15 16; do
+            r1=$(curl -s -o /dev/null --max-time 3 -w "$short" -H "X-SLM-Token: $token" "http://127.0.0.1:8095/cameras/$id/realtime" || true)
+            r2=$(curl -s -o /dev/null --max-time 3 -w "$short" -H "X-SLM-Token: $token" "http://127.0.0.1:8095/cameras/$id/realtime?codec=h264" || true)
+            echo "#$id realtime: $r1 | h264: $r2"
+          done
+          echo "== people: CPU/RAM dan error terakhir (tanpa alamat)"
+          docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' cctvslm-people-1 cctvslm-go2rtc-1 cctvslm-vision-1 2>/dev/null || true
+          docker logs --since 10m cctvslm-people-1 2>&1 | grep -iE "error|gagal|fail|Traceback" | sed -E 's#[a-z]+://[^ ]+#<alamat>#g' | tail -5 || true
           for id in 1 2 3; do
             echo "== Kamera #$id versi H.264 (browser tanpa H.265)"
             curl -s -o /dev/null --max-time 6 -w "$fmt" -H "X-SLM-Token: $token" "http://127.0.0.1:8095/cameras/$id/realtime?codec=h264" || true
