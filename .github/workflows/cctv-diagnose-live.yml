@@ -34,6 +34,16 @@ jobs:
           echo "== Jaringan VPS ke PC hype (Tailscale): ping 20x"
           (ping -c 20 -i 0.3 -q 100.118.114.23 2>/dev/null || docker exec cctvslm-go2rtc-1 ping -c 20 -q 100.118.114.23 2>/dev/null) | tail -2 || echo "ping tidak tersedia"
           command -v tailscale >/dev/null && timeout 20 tailscale ping -c 5 100.118.114.23 2>/dev/null | tail -3 || true
+          echo "== 16 kanal DVR: stream utama (01) dan kecil (02) lewat relay"
+          for n in $(seq 1 16); do
+            for q in 01 02; do
+              r=$(timeout 12 docker exec cctvslm-vision-1 python -c "import live_video as l; print(l.LiveVideo('/tmp', 99)._probe('rtsp://go2rtc:8554/ch$n$q'))" 2>/dev/null || true)
+              printf 'ch%s%s: %s   ' "$n" "$q" "${r:-gagal}"
+            done
+            echo
+          done
+          echo "== Kamera di dashboard CCTV (id | nama | status | terakhir terlihat)"
+          docker exec cctvslm-web-1 php -r '$db = new PDO("sqlite:/app/database/database.sqlite"); foreach ($db->query("select id, name, status, last_seen_at from cameras order by id") as $r) echo $r["id"], " | ", $r["name"], " | ", $r["status"], " | ", $r["last_seen_at"], PHP_EOL;' 2>&1 | tail -40 || true
           echo "== Codec stream lewat relay (h264 = bisa realtime di semua browser)"
           for ch in 1402 1302 1202 1401; do
             printf 'ch%s: ' "$ch"
