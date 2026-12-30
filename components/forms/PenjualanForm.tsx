@@ -2194,6 +2194,7 @@ export function PenjualanForm({
                                 onChange={(event) => setValue(`items.${index}.fromTokoBawah`, event.target.checked, { shouldDirty: true })}
                               />
                               Ambil dari toko bawah
+                              {stockZero && !checked && <span className="font-normal">(tidak dicentang = tidak dipesan)</span>}
                               {!stockZero && <span className="font-normal">(stok sudah ada, hapus centang)</span>}
                             </label>
                           );

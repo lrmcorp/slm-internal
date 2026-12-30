@@ -1,4 +1,7 @@
 import "server-only";
+import { stockShortageForSales } from "@/lib/sales/stockShortage";
+import type { Sale } from "@/lib/types/sales";
+import { orderKey, orderStateForSale, type TokoBawahOrderState } from "./orderState";
 import { Prisma } from "@prisma/client";
 import type { Role } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db/prisma";
@@ -396,6 +399,28 @@ export async function countTokoBawahAttention() {
 }
 
 /** Status toko bawah untuk satu penjualan (dipakai di detail nota). */
+/** Keadaan pesanan toko bawah per nota per barang (kode huruf kecil), untuk Riwayat Penjualan. */
+export async function tokoBawahOrderStates(sales: Sale[], shortage: Record<string, Record<string, number>>): Promise<Record<string, Record<string, TokoBawahOrderState>>> {
+  if (!sales.length) return {};
+  const rows = await prisma.tokoBawahRequest.findMany({ where: { salesRecordId: { in: sales.map((sale) => sale.id) } }, select: { salesRecordId: true, productRef: true, status: true } });
+  return Object.fromEntries(sales.map((sale) => [sale.id, orderStateForSale(sale, shortage[sale.id] ?? {}, rows.filter((row) => row.salesRecordId === sale.id))]));
+}
+
+/** Admin memesan barang stok kosong yang belum dicentang saat nota dibuat. Mengembalikan jumlah barang yang kini menunggu. */
+export async function orderMissedItems(sale: Sale): Promise<number> {
+  const shortage = await stockShortageForSales([sale]);
+  const state = (await tokoBawahOrderStates([sale], shortage))[sale.id] ?? {};
+  const missed = Object.keys(state).filter((key) => state[key] === "belum");
+  if (!missed.length) throw new TokoBawahError("Tidak ada barang stok kosong yang perlu dipesan di nota ini.", 409);
+  const items = await prisma.salesRecordItem.findMany({ where: { salesRecordId: sale.id }, select: { id: true, productRef: true } });
+  await prisma.salesRecordItem.updateMany({ where: { id: { in: items.filter((item) => missed.includes(orderKey(item.productRef))).map((item) => item.id) } }, data: { fromTokoBawah: true } });
+  await syncTokoBawahRequestsForSale(sale.id);
+  const waiting = await prisma.tokoBawahRequest.findMany({ where: { salesRecordId: sale.id, status: "menunggu" }, select: { productRef: true } });
+  const sent = waiting.filter((row) => missed.includes(orderKey(row.productRef))).length;
+  if (sent < missed.length) throw new TokoBawahError("Sebagian barang belum masuk ke toko bawah. Coba tekan sekali lagi.", 500);
+  return sent;
+}
+
 export async function tokoBawahStatusForSale(saleId: string) {
   const rows = await prisma.tokoBawahRequest.findMany({
     where: { salesRecordId: saleId, status: { notIn: ["batal", "diabaikan"] } },

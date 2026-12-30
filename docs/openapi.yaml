@@ -1209,6 +1209,9 @@ paths:
   /api/toko-bawah/shipments/{id}/terima:
     post:
       summary: "Owner: terima barang Purchase Request dari surat jalan; jumlah kiriman masuk stok toko utama (aman diulang)."
+  /api/toko-bawah/requests/from-sale:
+    post:
+      summary: "Admin/Owner: pesan barang stok kosong di satu nota yang belum dicentang saat input. Body {saleId}. Aman ditekan ulang."
   /api/toko-bawah/requests/dismiss:
     post:
       summary: "Owner: hapus pesanan dari daftar toko bawah (bukan permintaan stok toko bawah). Body {ids}. Stok dan nota tidak diubah; pesanan tidak muncul lagi walau nota diubah."
