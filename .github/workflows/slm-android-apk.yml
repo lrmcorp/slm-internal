@@ -66,7 +66,7 @@ jobs:
           mkdir -p "$work/src/android/keystore/$BRAND"
           cp -a "$keys/." "$work/src/android/keystore/$BRAND/"
           # Tanda tangan harus sama dengan APK yang sudah dipasang di HP, supaya bisa dipasang sebagai update.
-          url=https://mkr.lrmslm.com/downloads/slm-android.apk; [ "$BRAND" = ankjy ] && url=https://ankjy.lrmslm.com/downloads/ankjy-android.apk
+          url=https://mkr.lrmslm.com/downloads/slm-bank-android.apk; [ "$BRAND" = ankjy ] && url=https://ankjy.lrmslm.com/downloads/ankjy-android.apk
           curl -fsSL "$url" -o "$work/src/android/old.apk" || true
           set +e
           docker run --rm -v "$work/src/android:/project" -v /root/.gradle-apk-cache:/root/.gradle -w /project ghcr.io/cirruslabs/android-sdk:35 bash -c "

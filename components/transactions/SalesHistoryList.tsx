@@ -9,6 +9,8 @@ import { formatJakartaDateTime } from "@/lib/date/jakarta";
 import { parseReceiptPhotos } from "@/lib/deliveryOrders/photos";
 import { approvalLabel } from "@/lib/sales/approvalLabel";
 import { waNumber } from "@/lib/tempo/whatsapp";
+import { OrderMissedButton } from "@/components/tokoBawah/TokoBawahActions";
+import type { TokoBawahOrderState } from "@/lib/tokoBawah/orderState";
 
 type Props = {
   sales: Sale[];
@@ -19,6 +21,9 @@ type Props = {
   showDayTotals?: boolean;
   /** Qty per barang (kode huruf kecil) per nota yang terjual melebihi stok. */
   stockShortage?: Record<string, Record<string, number>>;
+  /** Pesanan toko bawah per nota per barang; "belum" = stok kosong tapi belum dipesan. */
+  tokoBawahStates?: Record<string, Record<string, TokoBawahOrderState>>;
+  canOrderTokoBawah?: boolean;
   /** Nota yang transfernya sudah cocok dengan uang masuk bank. */
   paidVerifiedIds?: string[];
   /** Total per hari dari seluruh nota yang cocok dengan filter (bukan hanya halaman ini). */
@@ -351,8 +356,27 @@ function PaidVerifiedBadge() {
   );
 }
 
-function EmptyStockBadge({ shortage }: { shortage?: Record<string, number> }) {
+const ORDER_LABEL: Record<TokoBawahOrderState, string> = {
+  belum: "Belum dipesan ke toko bawah",
+  menunggu: "Sudah dipesan ke toko bawah",
+  dikirim: "Sudah dikirim toko bawah",
+};
+
+function TokoBawahItemState({ state }: { state?: TokoBawahOrderState }) {
+  if (!state) return null;
+  return <p className={`mt-1 text-xs font-semibold ${state === "belum" ? "text-red-800" : "text-emerald-800"}`}>{ORDER_LABEL[state]}</p>;
+}
+
+function EmptyStockBadge({ shortage, states }: { shortage?: Record<string, number>; states?: Record<string, TokoBawahOrderState> }) {
   const count = shortage ? Object.keys(shortage).length : 0;
+  const missed = Object.values(states ?? {}).filter((state) => state === "belum").length;
+  if (missed) {
+    return (
+      <span className="whitespace-nowrap rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-[11px] font-bold text-red-800">
+        {missed} belum dipesan ke bawah
+      </span>
+    );
+  }
   if (!count) return null;
   return (
     <span title={`${count} barang terjual melebihi stok`} className="whitespace-nowrap rounded-full border border-orange-300 bg-orange-50 px-2 py-0.5 text-[11px] font-bold text-orange-800">
@@ -366,6 +390,8 @@ export function SalesItemsDetail({
   className = "",
   productNames = {},
   shortage = {},
+  states = {},
+  canOrder = false,
   hideAmounts = false,
 }: {
   sale: Sale;
@@ -374,10 +400,13 @@ export function SalesItemsDetail({
   productNames?: Record<string, string>;
   /** Qty yang melebihi stok per kode barang (huruf kecil). */
   shortage?: Record<string, number>;
+  states?: Record<string, TokoBawahOrderState>;
+  canOrder?: boolean;
   /** Admin melihat nota lama: angka rupiah disembunyikan. */
   hideAmounts?: boolean;
 }) {
   const money = (value: number) => (hideAmounts ? "Rp •••" : rupiah(value));
+  const missed = Object.values(states).filter((state) => state === "belum").length;
   return (
     <div id={`sale-items-${sale.id}`} className={className}>
       {sale.items.length === 0 ? (
@@ -410,6 +439,7 @@ export function SalesItemsDetail({
                     Stok kosong: {missing.toLocaleString("id-ID")} {item.unitSnapshot || ""}
                   </p>
                 )}
+                <TokoBawahItemState state={states[key]} />
               </li>
             );
           })}
@@ -447,6 +477,7 @@ export function SalesItemsDetail({
                           Stok kosong: {shortage[item.productRef.trim().toLowerCase()].toLocaleString("id-ID")} {item.unitSnapshot || ""} tanpa stok
                         </p>
                       )}
+                      <TokoBawahItemState state={states[item.productRef.trim().toLowerCase()]} />
                       {manualName && (
                         <p className="mt-0.5 text-xs text-slate-500">
                           SKU: {manualSku}
@@ -471,6 +502,7 @@ export function SalesItemsDetail({
             </tbody>
           </table>
         </div>
+        {canOrder && missed > 0 && <OrderMissedButton saleId={sale.id} count={missed} />}
         </>
       )}
     </div>
@@ -485,6 +517,8 @@ export function SalesHistoryList({
   showDayTotals = false,
   dayTotals,
   stockShortage = {},
+  tokoBawahStates = {},
+  canOrderTokoBawah = false,
   canContinueDraft = false,
   maskedSaleIds = [],
   printApprovedIds = [],
@@ -544,7 +578,7 @@ export function SalesHistoryList({
                   <Badge value={approvalLabel(sale.approvalStatus)} tone={statusTone(sale.approvalStatus)} />
                 )}
                 {sale.stockReleaseStatus !== "released" && sale.stockReleaseStatus !== "already_released" && stockReleaseBadge(sale)}
-                <EmptyStockBadge shortage={stockShortage[sale.id]} />
+                <EmptyStockBadge shortage={stockShortage[sale.id]} states={tokoBawahStates[sale.id]} />
                 {paidVerified.has(sale.id) && <PaidVerifiedBadge />}
                 {!sale.isPrinted && sale.source === "MJ" && <Badge value="Belum Cetak" tone="slate" />}
               </div>
@@ -563,7 +597,7 @@ export function SalesHistoryList({
                     <span>{sale.items.length} item</span>
                     <span className="flex items-center gap-1">Tutup <span aria-hidden="true" className="inline-block rotate-180">⌄</span></span>
                   </button>
-                  <SalesItemsDetail sale={sale} className="mt-1.5" productNames={productNames} shortage={stockShortage[sale.id]} hideAmounts={hideAmounts} />
+                  <SalesItemsDetail sale={sale} className="mt-1.5" productNames={productNames} shortage={stockShortage[sale.id]} states={tokoBawahStates[sale.id]} canOrder={canOrderTokoBawah} hideAmounts={hideAmounts} />
                 </div>
               )}
               <div className="mt-2 grid grid-cols-4 gap-1.5">
@@ -745,7 +779,7 @@ export function SalesHistoryList({
                           />
                         )}
                         {stockProblem && stockReleaseBadge(sale)}
-                        <EmptyStockBadge shortage={stockShortage[sale.id]} />
+                        <EmptyStockBadge shortage={stockShortage[sale.id]} states={tokoBawahStates[sale.id]} />
                         {paidVerified.has(sale.id) && <PaidVerifiedBadge />}
                         <span className={`rounded-full border px-2 py-0.5 text-[11px] font-bold ${delivery.className}`}>{delivery.label}</span>
                         {sale.doPackingStatus === "sudah" && sale.doStatus !== "selesai" && sale.doStatus !== "selesai_setengah" && (
@@ -760,7 +794,7 @@ export function SalesHistoryList({
                   {expanded && (
                     <tr className="border-b border-slate-200 bg-slate-50/60">
                       <td colSpan={columnCount} className="whitespace-normal px-5 py-4">
-                        <SalesItemsDetail sale={sale} productNames={productNames} shortage={stockShortage[sale.id]} hideAmounts={hideAmounts} />
+                        <SalesItemsDetail sale={sale} productNames={productNames} shortage={stockShortage[sale.id]} states={tokoBawahStates[sale.id]} canOrder={canOrderTokoBawah} hideAmounts={hideAmounts} />
                       </td>
                     </tr>
                   )}

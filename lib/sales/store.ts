@@ -436,6 +436,7 @@ function toSale(row: SalesRecordWithItems): Sale {
       rackNameSnapshot: item.rackNameSnapshot || undefined,
       unitSnapshot: item.unitSnapshot || undefined,
       uomIdSnapshot: item.uomIdSnapshot ?? undefined,
+      fromTokoBawah: "fromTokoBawah" in item && item.fromTokoBawah === true ? true : undefined,
       quantity: Number(item.quantity),
       unitPrice: Number(item.unitPrice),
       discount: Number(item.discount)
@@ -492,6 +493,7 @@ function legacyToSale(row: LegacySalesRow, items: LegacySalesItemRow[]): Sale {
       rackNameSnapshot: item.rackNameSnapshot || undefined,
       unitSnapshot: item.unitSnapshot || undefined,
       uomIdSnapshot: item.uomIdSnapshot ?? undefined,
+      fromTokoBawah: "fromTokoBawah" in item && item.fromTokoBawah === true ? true : undefined,
       quantity: Number(item.quantity),
       unitPrice: Number(item.unitPrice),
       discount: Number(item.discount)
@@ -688,6 +690,7 @@ async function saveSalesRecordInner(sale: Sale, options?: { tempo?: TempoCreatio
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             discount: item.discount || 0,
+            fromTokoBawah: item.fromTokoBawah === true,
             sortOrder: index
           }))
         }
@@ -1060,6 +1063,7 @@ async function updatePrismaSalesRecord(
             quantity: item.quantity,
             unitPrice: item.unitPrice,
             discount: item.discount || 0,
+            fromTokoBawah: item.fromTokoBawah === true,
             sortOrder: index
           }))
         }

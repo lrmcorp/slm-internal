@@ -28,6 +28,19 @@ function useAction() {
   return { busy, error, run };
 }
 
+/** Riwayat Penjualan: pesan barang stok kosong yang belum dicentang saat nota dibuat. */
+export function OrderMissedButton({ saleId, count }: { saleId: string; count: number }) {
+  const { busy, error, run } = useAction();
+  return (
+    <div className="mt-2">
+      <button type="button" disabled={busy} onClick={() => run("/api/toko-bawah/requests/from-sale", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ saleId }) })} className={`${button} w-full bg-orange-800 text-white md:w-auto`}>
+        {busy ? "Mengirim..." : `Pesan ${count} barang ke toko bawah`}
+      </button>
+      {error && <p role="alert" className="mt-1 text-sm text-red-700">{error}</p>}
+    </div>
+  );
+}
+
 /** Tombol konfirmasi Admin: invoice sudah dicek, atau nota penjualan sudah diubah manual. */
 export function ConfirmButton({ url, label }: { url: string; label: string }) {
   const { busy, error, run } = useAction();

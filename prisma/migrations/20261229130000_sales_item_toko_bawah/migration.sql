@@ -1,0 +1,1 @@
+ALTER TABLE "SalesRecordItem" ADD COLUMN IF NOT EXISTS "fromTokoBawah" BOOLEAN NOT NULL DEFAULT false;

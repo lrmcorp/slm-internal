@@ -61,6 +61,42 @@ final class BankSender {
         return set;
     }
 
+    /** Catatan untuk baris status di halaman HP bank: jam saja, tanpa isi notifikasi. */
+    static void note(Context context, String key, long value) {
+        prefs(context).edit().putLong(key, value).apply();
+    }
+
+    /** Status untuk halaman HP bank. Tidak memuat token, nominal, atau teks notifikasi. */
+    static String statusJson(Context context) {
+        SharedPreferences p = prefs(context);
+        int queue = 0;
+        try { queue = new JSONArray(p.getString("queue", "[]")).length(); } catch (Exception ignored) { }
+        return ",\"connectedAt\":" + p.getLong("connectedAt", 0L)
+                + ",\"seenAt\":" + p.getLong("seenAt", 0L)
+                + ",\"sentAt\":" + p.getLong("sentAt", 0L)
+                + ",\"lastCode\":" + p.getInt("lastCode", 0)
+                + ",\"queue\":" + queue;
+    }
+
+    /** Kabari MKR bahwa HP ini hidup (tanpa data notifikasi), supaya Owner melihat jam terakhir HP aktif. */
+    static void ping(Context context) {
+        if (!isLinked(context)) return;
+        EXECUTOR.execute(() -> {
+            SharedPreferences p = prefs(context);
+            String token = p.getString("token", "");
+            String url = p.getString("url", "");
+            if (token.isEmpty() || url.isEmpty()) return;
+            try {
+                JSONObject item = new JSONObject();
+                item.put("ping", true);
+                int code = post(context, url, token, item);
+                p.edit().putInt("lastCode", code).apply();
+            } catch (Exception ignored) {
+                // Dicoba lagi saat aplikasi dibuka.
+            }
+        });
+    }
+
     static void enqueue(Context context, String packageName, String title, String text, long postedAt) {
         if (!isLinked(context) || !packages(context).contains(packageName)) return;
         String full = (title == null ? "" : title) + "\n" + (text == null ? "" : text);
@@ -103,6 +139,8 @@ final class BankSender {
                 for (int i = 0; i < queue.length(); i++) {
                     JSONObject item = queue.getJSONObject(i);
                     int code = post(context, url, token, item);
+                    p.edit().putInt("lastCode", code).apply();
+                    if (code >= 200 && code < 300) p.edit().putLong("sentAt", System.currentTimeMillis()).apply();
                     if (code == 401) {
                         // HP dicabut dari MKR: hapus token dan antrean.
                         p.edit().remove("token").remove("queue").apply();

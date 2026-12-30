@@ -372,6 +372,8 @@ export function PenjualanForm({
           unitPrice: item.unitPrice,
           discount: item.discount || 0,
           discountType: "amount" as const,
+          // Salinan nota: belum ditentukan, supaya mengikuti stok sekarang.
+          fromTokoBawah: sale ? item.fromTokoBawah === true : undefined,
         }))
         : [
           {
@@ -491,6 +493,26 @@ export function PenjualanForm({
     () => buildProductOptions(effectiveProducts, stocks),
     [effectiveProducts, stocks],
   );
+  // Barang stok 0 (atau barang baru) otomatis dicentang "Ambil dari toko bawah"; Admin menghapus centang bila tidak perlu.
+  // Hanya baris yang belum ditentukan (undefined): pilihan Admin tidak pernah ditimpa.
+  const tokoBawahDefaults = values
+    .map((item, index) => {
+      if (item?.fromTokoBawah !== undefined || !item?.productRef?.trim()) return null;
+      if (item.productInputMode === "manual") return `${index}:1`;
+      if (!item.productId) return null;
+      const option = productOptions.find((row) => normalizeCode(row.product.code) === normalizeCode(item.productRef));
+      if (!option || (option.quantity === null && stockState.status !== "success")) return null;
+      return `${index}:${(option.quantity ?? 0) > 0 ? 0 : 1}`;
+    })
+    .filter(Boolean)
+    .join(",");
+  useEffect(() => {
+    if (!tokoBawahDefaults) return;
+    for (const entry of tokoBawahDefaults.split(",")) {
+      const [index, checked] = entry.split(":").map(Number);
+      setValue(`items.${index}.fromTokoBawah`, checked === 1, { shouldDirty: true });
+    }
+  }, [tokoBawahDefaults, setValue]);
   const allItemsManual =
     values.length > 0 &&
     values.every((item) => item.productInputMode === "manual");
@@ -1775,6 +1797,7 @@ export function PenjualanForm({
                     selected?.quantity !== undefined &&
                     quantity > selected.quantity;
                 const switchToErp = () => {
+                          setValue(`items.${index}.fromTokoBawah`, undefined);
                           setValue(`items.${index}.productInputMode`, "erp", {
                             shouldDirty: true,
                             shouldValidate: true,
@@ -1809,6 +1832,7 @@ export function PenjualanForm({
                           });
                 };
                 const switchToManual = () => {
+                          setValue(`items.${index}.fromTokoBawah`, undefined);
                           const currentRef = values[index]?.productRef || "";
                           setValue(
                             `items.${index}.productInputMode`,
@@ -1957,6 +1981,7 @@ export function PenjualanForm({
                                   ?.scrollIntoView({ behavior: "smooth", block: "center" });
                                 return;
                               }
+                              setValue(`items.${index}.fromTokoBawah`, undefined);
                               setValue(
                                 `items.${index}.productInputMode`,
                                 "erp",
@@ -2179,6 +2204,25 @@ export function PenjualanForm({
                         )}
                       </div>
                       <div className="col-span-6 -mt-1 md:col-span-7">
+                        {(() => {
+                          // Pilihan toko bawah hanya untuk barang yang stoknya 0 (atau barang baru yang belum punya stok).
+                          const stockZero = mode === "manual" || !selected || !((selected.quantity ?? 0) > 0);
+                          const checked = values[index]?.fromTokoBawah === true;
+                          if (!stockZero && !checked) return null;
+                          return (
+                            <label className="mb-1 flex min-h-9 w-fit cursor-pointer items-center gap-2 rounded-md border border-amber-300 bg-amber-50 px-2.5 text-xs font-semibold text-amber-900">
+                              <input
+                                type="checkbox"
+                                className="h-4 w-4 accent-amber-700"
+                                checked={checked}
+                                onChange={(event) => setValue(`items.${index}.fromTokoBawah`, event.target.checked, { shouldDirty: true })}
+                              />
+                              Ambil dari toko bawah
+                              {stockZero && !checked && <span className="font-normal">(tidak dicentang = tidak dipesan)</span>}
+                              {!stockZero && <span className="font-normal">(stok sudah ada, hapus centang)</span>}
+                            </label>
+                          );
+                        })()}
                         {mode === "manual" ? (
                           <span className="block text-xs font-normal text-amber-800">
                             {localCatalog ? "Barang baru, masuk Master Barang SLM saat disimpan" : "Barang baru, dibuat di ERP bila SKU belum ada"} ·{" "}

@@ -12,6 +12,7 @@ import { adminHistoryView, listSalesRecordsPageForUser, salesHistoryTodayOnly, s
 import { salesDayTotals } from "@/lib/sales/store";
 import { saleDayKey } from "@/lib/sales/dayKey";
 import { stockShortageForSales } from "@/lib/sales/stockShortage";
+import { tokoBawahOrderStates } from "@/lib/tokoBawah/store";
 import { listBookkeepingTypes, listRekeningAccounts, type RekeningAccount } from "@/lib/business/masterData";
 import type { Sale } from "@/lib/types/sales";
 import { SalesHistoryList } from "@/components/transactions/SalesHistoryList";
@@ -124,6 +125,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
     stockShortageForSales(paged).catch(() => ({})),
     verifiedSaleIds(paged.map((sale) => sale.id)).catch(() => new Set<string>())
   ]);
+  const tokoBawahStates = await tokoBawahOrderStates(paged, stockShortage).catch(() => ({}));
   const totalPages = meta.totalPages;
   const maskedIds = paged.filter((sale) => view.isMasked(sale)).map((sale) => sale.id);
   const printStatus = maskedIds.length ? await printApprovalStatusBySale(maskedIds, user.id) : {};
@@ -170,7 +172,7 @@ export default async function PenjualanHistoryPage({ searchParams }: { searchPar
 
       <section className="aj-surface">
         <div className="border-b border-slate-200 px-5 py-4 text-sm text-slate-600">Menampilkan {paged.length} dari {meta.total} transaksi.</div>
-        <SalesHistoryList sales={paged} canManage={canManage} canCopy={can(role, "penjualan.create")} canViewTransactionNumber={canViewTransactionNumber} productNames={productNames} showDayTotals={showDayTotals} dayTotals={dayTotals} stockShortage={stockShortage} paidVerifiedIds={Array.from(paidVerified)} maskedSaleIds={maskedIds} printApprovedIds={Object.entries(printStatus).filter(([, status]) => status === "approved").map(([id]) => id)} />
+        <SalesHistoryList sales={paged} canManage={canManage} canCopy={can(role, "penjualan.create")} canViewTransactionNumber={canViewTransactionNumber} productNames={productNames} showDayTotals={showDayTotals} dayTotals={dayTotals} stockShortage={stockShortage} tokoBawahStates={tokoBawahStates} canOrderTokoBawah={can(role, "penjualan.create")} paidVerifiedIds={Array.from(paidVerified)} maskedSaleIds={maskedIds} printApprovedIds={Object.entries(printStatus).filter(([, status]) => status === "approved").map(([id]) => id)} />
         <div className="flex items-center justify-between border-t border-slate-200 px-5 py-4 text-sm">
           <span className="text-slate-500">Halaman {page} dari {totalPages}</span>
           <div className="flex gap-2">

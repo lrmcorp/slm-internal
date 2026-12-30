@@ -1,4 +1,7 @@
 import "server-only";
+import { stockShortageForSales } from "@/lib/sales/stockShortage";
+import type { Sale } from "@/lib/types/sales";
+import { orderKey, orderStateForSale, type TokoBawahOrderState } from "./orderState";
 import { Prisma } from "@prisma/client";
 import type { Role } from "@/lib/auth/roles";
 import { prisma } from "@/lib/db/prisma";
@@ -37,6 +40,23 @@ async function onHandBySku(skus: string[]) {
 }
 
 /**
+ * "Ambil dari toko bawah" hanya boleh untuk barang yang stoknya 0 (atau belum ada di Master Barang).
+ * Barang yang sudah dipilih di nota yang sama sebelumnya tidak dicek ulang (stoknya bisa berubah setelah disimpan).
+ */
+export async function tokoBawahStockError(items: { productRef: string; fromTokoBawah?: boolean }[], saleId?: string): Promise<string | null> {
+  const flagged = items.filter((item) => item.fromTokoBawah && item.productRef?.trim());
+  if (!flagged.length) return null;
+  const before = saleId
+    ? new Set((await prisma.salesRecordItem.findMany({ where: { salesRecordId: saleId, fromTokoBawah: true }, select: { productRef: true } })).map((r) => refKey(r.productRef)))
+    : new Set<string>();
+  const check = flagged.filter((item) => !before.has(refKey(item.productRef)));
+  if (!check.length) return null;
+  const { onHand } = await onHandBySku(Array.from(new Set(check.map((item) => item.productRef))));
+  const bad = check.find((item) => (onHand.get(refKey(item.productRef)) ?? 0) > 0);
+  return bad ? `${bad.productRef}: stok masih ${qty(onHand.get(refKey(bad.productRef)) ?? 0)}. Ambil dari toko bawah hanya untuk barang yang stoknya 0.` : null;
+}
+
+/**
  * Samakan daftar permintaan toko bawah dengan isi penjualan (draft maupun final).
  * Dipanggil setelah penjualan disimpan, diubah, atau dibatalkan. Tidak pernah melempar error.
  */
@@ -46,7 +66,7 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
       where: { id: saleId },
       select: {
         id: true, transactionNumber: true, customerName: true, approvalStatus: true, source: true, isPreOrder: true, stockReleaseStatus: true, stockReleaseReference: true,
-        items: { orderBy: { sortOrder: "asc" }, select: { productRef: true, quantity: true, unitSnapshot: true, manualProduct: true } }
+        items: { orderBy: { sortOrder: "asc" }, select: { productRef: true, quantity: true, unitSnapshot: true, manualProduct: true, fromTokoBawah: true } }
       }
     });
     if (!sale) return;
@@ -56,15 +76,16 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
     let shortages: Shortage[] = [];
     if (!inactive) {
       const { names, costs } = await onHandBySku(Array.from(new Set(sale.items.map((item) => item.productRef))));
-      // Barang toko bawah = barang tanpa harga modal di Master Barang (atau belum ada di master): dipesan seluruh jumlahnya.
-      // Barang yang punya harga modal milik toko atas sendiri, jadi tidak dipesan walau stoknya kosong.
-      // Draft tersimpan otomatis saat Admin masih mengetik barang baru ("Tali bh r", "Tali bh re", ...), jadi barang
-      // yang belum ada di Master Barang baru dipesan setelah nota final.
-      const items = sale.items.filter((item) => {
-        const key = refKey(item.productRef);
-        if (!names.has(key)) return sale.approvalStatus !== "draft";
-        return !((costs.get(key) ?? 0) > 0);
-      });
+      // Nota MKR: hanya barang yang dicentang Admin "Ambil dari toko bawah" (boleh saat stok 0) yang dipesan.
+      // Invoice MJ tidak punya pilihan itu, jadi tetap memakai aturan lama: barang tanpa harga modal di Master Barang.
+      const items = sale.source === "MJ"
+        ? sale.items.filter((item) => {
+          const key = refKey(item.productRef);
+          if (!names.has(key)) return sale.approvalStatus !== "draft";
+          return !((costs.get(key) ?? 0) > 0);
+        })
+        // Draft tersimpan otomatis saat kode barang baru masih diketik: barang yang belum ada di Master Barang menunggu nota final.
+        : sale.items.filter((item) => item.fromTokoBawah && (sale.approvalStatus !== "draft" || names.has(refKey(item.productRef))));
       shortages = computeShortages(items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);
@@ -379,6 +400,28 @@ export async function countTokoBawahAttention() {
 }
 
 /** Status toko bawah untuk satu penjualan (dipakai di detail nota). */
+/** Keadaan pesanan toko bawah per nota per barang (kode huruf kecil), untuk Riwayat Penjualan. */
+export async function tokoBawahOrderStates(sales: Sale[], shortage: Record<string, Record<string, number>>): Promise<Record<string, Record<string, TokoBawahOrderState>>> {
+  if (!sales.length) return {};
+  const rows = await prisma.tokoBawahRequest.findMany({ where: { salesRecordId: { in: sales.map((sale) => sale.id) } }, select: { salesRecordId: true, productRef: true, status: true } });
+  return Object.fromEntries(sales.map((sale) => [sale.id, orderStateForSale(sale, shortage[sale.id] ?? {}, rows.filter((row) => row.salesRecordId === sale.id))]));
+}
+
+/** Admin memesan barang stok kosong yang belum dicentang saat nota dibuat. Mengembalikan jumlah barang yang kini menunggu. */
+export async function orderMissedItems(sale: Sale): Promise<number> {
+  const shortage = await stockShortageForSales([sale]);
+  const state = (await tokoBawahOrderStates([sale], shortage))[sale.id] ?? {};
+  const missed = Object.keys(state).filter((key) => state[key] === "belum");
+  if (!missed.length) throw new TokoBawahError("Tidak ada barang stok kosong yang perlu dipesan di nota ini.", 409);
+  const items = await prisma.salesRecordItem.findMany({ where: { salesRecordId: sale.id }, select: { id: true, productRef: true } });
+  await prisma.salesRecordItem.updateMany({ where: { id: { in: items.filter((item) => missed.includes(orderKey(item.productRef))).map((item) => item.id) } }, data: { fromTokoBawah: true } });
+  await syncTokoBawahRequestsForSale(sale.id);
+  const waiting = await prisma.tokoBawahRequest.findMany({ where: { salesRecordId: sale.id, status: "menunggu" }, select: { productRef: true } });
+  const sent = waiting.filter((row) => missed.includes(orderKey(row.productRef))).length;
+  if (sent < missed.length) throw new TokoBawahError("Sebagian barang belum masuk ke toko bawah. Coba tekan sekali lagi.", 500);
+  return sent;
+}
+
 export async function tokoBawahStatusForSale(saleId: string) {
   const rows = await prisma.tokoBawahRequest.findMany({
     where: { salesRecordId: saleId, status: { notIn: ["batal", "diabaikan"] } },

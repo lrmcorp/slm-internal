@@ -33,6 +33,8 @@ export type SalesItem = {
   quantity: number;
   unitPrice: number;
   discount?: number;
+  /** Dipesan ke toko bawah (dipilih Admin saat stok 0). */
+  fromTokoBawah?: boolean;
 };
 export type Sale = {
   id: string; saleDate: string; transactionNumber?: string; transactionAt?: string; transactionSequence?: number; transactionDateKey?: string; tipeId?: string; tipeCodeSnapshot?: string; tipeNameSnapshot?: string; rekeningId?: string; rekeningNameSnapshot?: string; customerName: string; customerPhone?: string; customerLocation?: string;

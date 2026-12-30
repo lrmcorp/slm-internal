@@ -172,6 +172,7 @@ export function RevokeDeviceButton({ id, name }: { id: string; name: string }) {
 type AndroidBridge = {
   setBankToken?: (token: string, url: string, packages: string) => void;
   openNotificationAccess?: () => void;
+  openStockAppInfo?: () => void;
   bankStatus?: () => string;
 };
 
@@ -217,7 +218,11 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
         )}
         {!(status.linked && status.access) && <button type="button" disabled={busy || !name.trim()} onClick={link} className={`${button} bg-brand-700 text-white`}>{status.linked ? "Hubungkan ulang" : "Hubungkan HP ini"}</button>}
         {status.linked && !status.access && <button type="button" onClick={() => bridge.openNotificationAccess?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>Buka izin notifikasi</button>}
+        {status.linked && !status.access && bridge.openStockAppInfo && <button type="button" onClick={() => bridge.openStockAppInfo?.()} className={`${button} border border-slate-300 bg-white text-slate-800`}>SLM abu? Buka info aplikasi</button>}
       </div>
+      {status.linked && !status.access && bridge.openStockAppInfo && (
+        <p className="text-xs leading-5 text-slate-700">Kalau SLM abu di daftar izin: ketuk SLM yang abu itu sekali dan tekan OK, kembali ke sini, tekan <strong>SLM abu? Buka info aplikasi</strong>, lalu tekan titik tiga di kanan atas dan pilih <strong>Allow restricted settings</strong>.</p>
+      )}
       {status.linked && status.access ? (
         <p role="status" className="text-sm font-semibold text-emerald-800">Siap. Notifikasi uang masuk myBCA akan diteruskan otomatis.</p>
       ) : done && <p role="status" className="text-sm text-emerald-800">{done}</p>}
@@ -230,11 +235,38 @@ export function LinkThisPhone({ endpoint = "/api/bank-notifications/devices", as
  * Isi halaman /hp-bank. Begitu HP terhubung dan akses notifikasi diizinkan, layar dibiarkan kosong.
  * Kalau Owner mencabut HP atau izin notifikasi dimatikan, tombol pemasangan muncul lagi dengan sendirinya.
  */
+type BankDiag = { connectedAt?: number; seenAt?: number; sentAt?: number; lastCode?: number; queue?: number };
+
+const clock = (ms?: number) => (ms ? new Date(ms).toLocaleString("id-ID", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "belum pernah");
+
+/** Baris status kecil di layar kosong HP bank (SLM 2.6 ke atas): jam saja, tanpa nominal atau isi notifikasi. */
+function BankDiagLine() {
+  const [diag, setDiag] = useState<BankDiag | null>(null);
+  useEffect(() => {
+    const bridge = (window as unknown as { SLMAndroid?: AndroidBridge }).SLMAndroid;
+    const read = () => { try { setDiag(JSON.parse(bridge?.bankStatus?.() ?? "{}")); } catch { setDiag(null); } };
+    const first = window.setTimeout(read, 0);
+    const timer = window.setInterval(read, 5000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, []);
+  if (!diag || diag.connectedAt === undefined) return null;
+  const code = diag.lastCode ?? 0;
+  const server = code === 0 ? "belum dicoba" : code >= 200 && code < 300 ? "tersambung" : code < 0 ? "tidak ada internet ke server" : `ditolak (${code})`;
+  return (
+    <p className="fixed inset-x-0 bottom-0 px-4 pb-4 text-center text-xs leading-5 text-slate-500">
+      Pembaca notifikasi: {diag.connectedAt ? "aktif" : <strong className="text-red-700">mati, buka ulang aplikasi</strong>}
+      <br />Notifikasi bank terakhir terbaca: {clock(diag.seenAt)}
+      <br />Terakhir terkirim: {clock(diag.sentAt)} · Server: {server}{diag.queue ? ` · antre ${diag.queue}` : ""}
+    </p>
+  );
+}
+
 export function HpBankScreen({ logout }: { logout: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   return (
     <main className={ready ? "min-h-screen bg-white" : "mx-auto flex min-h-screen max-w-md flex-col justify-center gap-5 px-5 py-10"}>
       {ready && <h1 className="sr-only">HP Notifikasi Bank siap</h1>}
+      {ready && <BankDiagLine />}
       {!ready && (
         <>
           <h1 className="text-xl font-bold text-slate-900">HP Notifikasi Bank</h1>

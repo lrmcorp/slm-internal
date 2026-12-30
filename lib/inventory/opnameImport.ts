@@ -310,7 +310,7 @@ export async function importOpnameWorkbook(parsed: ParsedOpnameWorkbook, options
         idempotencyKey: `xlsx-opname:${batchKey(loc.id, date, rows.slice(i, i + CHUNK).map((r) => `${r.sku}=${r[key]}`))}`,
         notes: `Import Excel opname (${parsed.sheetName}) bagian ${part}/${Math.ceil(rows.length / CHUNK)}`,
         items: rows.slice(i, i + CHUNK).map((r) => ({ sku: r.sku, countedQty: r[key] }))
-      }, actor);
+      }, actor, { allowRepeatThisWeek: true });
       target.documents.push(opname.opnameNumber);
     }
   };
