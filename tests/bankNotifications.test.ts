@@ -16,7 +16,7 @@ describe("parseBankNotification", () => {
   it("kalimat BCA mobile (Financial Diary) terbaca sebagai uang masuk", () => {
     const p = parseBankNotification("BCA mobile", "Financial Diary: Pemasukan sebesar IDR 1,250,000.00 dari **DI SANT***SO di kategori Transfer Rekening.");
     expect([p.direction, p.amount, p.sensitive]).toEqual(["masuk", 1250000, false]);
-    expect(parseBankNotification("BCA mobile", "Financial Diary: Pengeluaran sebesar IDR 50,000.00 di kategori Transfer Rekening.").direction).not.toBe("masuk");
+    expect(parseBankNotification("BCA mobile", "Financial Diary: Pengeluaran sebesar IDR 50,000.00 di kategori Transfer Rekening.").direction).toBe("keluar");
   });
   it("uang masuk dengan pengirim", () => {
     const p = parseBankNotification("Pemasukan", "Pemasukan sebesar Rp 1.250.000,00 dari BUDI SANTOSO ke rekening Anda.");

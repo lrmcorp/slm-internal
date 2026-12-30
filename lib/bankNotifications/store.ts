@@ -70,6 +70,12 @@ export async function ingestNotification(deviceId: string, input: IncomingNotifi
   const postedAt = Number.isNaN(input.postedAt.getTime()) ? new Date() : input.postedAt;
   const dedupeKey = hash(`${input.packageName}|${postedAt.getTime()}|${input.title ?? ""}|${input.text ?? ""}`);
   if (await prisma.bankNotification.findUnique({ where: { dedupeKey }, select: { id: true } })) return { stored: false as const, reason: "sudah diterima" };
+  // SLM 2.8 juga membaca ringkasan grup: isi yang sama persis dalam 30 detik adalah transfer yang sama.
+  const twin = await prisma.bankNotification.findFirst({
+    where: { deviceId, packageName: input.packageName, text: input.text?.slice(0, 2000) ?? null, postedAt: { gte: new Date(postedAt.getTime() - 30_000), lte: new Date(postedAt.getTime() + 30_000) } },
+    select: { id: true },
+  });
+  if (twin) return { stored: false as const, reason: "sudah diterima" };
   let row;
   try {
     row = await prisma.bankNotification.create({

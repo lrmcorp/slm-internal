@@ -525,6 +525,8 @@ public class MainActivity extends AppCompatActivity {
         BankSender.flush(this);
         // Pembaca notifikasi bank disambungkan lagi setiap aplikasi dibuka (HP sering memutusnya diam-diam).
         if (BankSender.isLinked(this) && NotificationManagerCompat.getEnabledListenerPackages(this).contains(getPackageName())) {
+            // Yang tertinggal di layar notifikasi dikirim ulang; server membuang yang sudah diterima.
+            BankNotificationListener.rescan();
             try {
                 android.service.notification.NotificationListenerService.requestRebind(new android.content.ComponentName(this, BankNotificationListener.class));
             } catch (RuntimeException ignored) {
