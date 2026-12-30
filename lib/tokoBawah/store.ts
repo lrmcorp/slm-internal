@@ -84,7 +84,8 @@ export async function syncTokoBawahRequestsForSale(saleId: string) {
           if (!names.has(key)) return sale.approvalStatus !== "draft";
           return !((costs.get(key) ?? 0) > 0);
         })
-        : sale.items.filter((item) => item.fromTokoBawah);
+        // Draft tersimpan otomatis saat kode barang baru masih diketik: barang yang belum ada di Master Barang menunggu nota final.
+        : sale.items.filter((item) => item.fromTokoBawah && (sale.approvalStatus !== "draft" || names.has(refKey(item.productRef))));
       shortages = computeShortages(items.map((item) => {
         const manual = item.manualProduct && typeof item.manualProduct === "object" ? item.manualProduct as Record<string, unknown> : null;
         const name = names.get(refKey(item.productRef)) ?? (typeof manual?.name === "string" ? manual.name : item.productRef);

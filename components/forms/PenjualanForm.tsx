@@ -372,7 +372,8 @@ export function PenjualanForm({
           unitPrice: item.unitPrice,
           discount: item.discount || 0,
           discountType: "amount" as const,
-          fromTokoBawah: item.fromTokoBawah === true,
+          // Salinan nota: belum ditentukan, supaya mengikuti stok sekarang.
+          fromTokoBawah: sale ? item.fromTokoBawah === true : undefined,
         }))
         : [
           {
@@ -492,6 +493,26 @@ export function PenjualanForm({
     () => buildProductOptions(effectiveProducts, stocks),
     [effectiveProducts, stocks],
   );
+  // Barang stok 0 (atau barang baru) otomatis dicentang "Ambil dari toko bawah"; Admin menghapus centang bila tidak perlu.
+  // Hanya baris yang belum ditentukan (undefined): pilihan Admin tidak pernah ditimpa.
+  const tokoBawahDefaults = values
+    .map((item, index) => {
+      if (item?.fromTokoBawah !== undefined || !item?.productRef?.trim()) return null;
+      if (item.productInputMode === "manual") return `${index}:1`;
+      if (!item.productId) return null;
+      const option = productOptions.find((row) => normalizeCode(row.product.code) === normalizeCode(item.productRef));
+      if (!option || (option.quantity === null && stockState.status !== "success")) return null;
+      return `${index}:${(option.quantity ?? 0) > 0 ? 0 : 1}`;
+    })
+    .filter(Boolean)
+    .join(",");
+  useEffect(() => {
+    if (!tokoBawahDefaults) return;
+    for (const entry of tokoBawahDefaults.split(",")) {
+      const [index, checked] = entry.split(":").map(Number);
+      setValue(`items.${index}.fromTokoBawah`, checked === 1, { shouldDirty: true });
+    }
+  }, [tokoBawahDefaults, setValue]);
   const allItemsManual =
     values.length > 0 &&
     values.every((item) => item.productInputMode === "manual");
@@ -1776,6 +1797,7 @@ export function PenjualanForm({
                     selected?.quantity !== undefined &&
                     quantity > selected.quantity;
                 const switchToErp = () => {
+                          setValue(`items.${index}.fromTokoBawah`, undefined);
                           setValue(`items.${index}.productInputMode`, "erp", {
                             shouldDirty: true,
                             shouldValidate: true,
@@ -1810,6 +1832,7 @@ export function PenjualanForm({
                           });
                 };
                 const switchToManual = () => {
+                          setValue(`items.${index}.fromTokoBawah`, undefined);
                           const currentRef = values[index]?.productRef || "";
                           setValue(
                             `items.${index}.productInputMode`,
@@ -1958,6 +1981,7 @@ export function PenjualanForm({
                                   ?.scrollIntoView({ behavior: "smooth", block: "center" });
                                 return;
                               }
+                              setValue(`items.${index}.fromTokoBawah`, undefined);
                               setValue(
                                 `items.${index}.productInputMode`,
                                 "erp",
