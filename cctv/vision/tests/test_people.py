@@ -7,6 +7,7 @@ import time
 import unittest
 from unittest import mock
 
+import cv2
 import numpy as np
 
 from people_logic import FaceGallery, IdleMeter, PersonTracker, PersonTrack, ServiceCounter, RecentKeys, StorefrontCounter, Whereabouts, look_difference, vote_identity
@@ -245,6 +246,13 @@ class GalleryTest(unittest.TestCase):
         self.stay(gallery, 5500, start=4000)
         self.assertEqual([], gallery.candidates())
 
+    def test_watching_reports_only_numbers(self):
+        gallery = FaceGallery()
+        self.assertEqual({"faces": 0, "longest_minutes": 0}, gallery.watching())
+        gallery.remember(vector(2), 0)
+        self.stay(gallery, 4500)
+        self.assertEqual({"faces": 1, "longest_minutes": 75}, gallery.watching())
+
     def test_unseen_faces_leave_ram(self):
         gallery = FaceGallery()
         gallery.remember(vector(1), 0)
@@ -462,6 +470,22 @@ class WorkerTest(unittest.TestCase):
         for now in range(165, 400, 15):
             budget.update(now, used)
         self.assertEqual(1.0, budget.stretch)
+
+    def test_uploaded_photo_is_read_and_problem_is_reported(self):
+        w = self.worker(lambda: [])
+        photo = cv2.imencode(".jpg", np.zeros((90, 90, 3), np.uint8))[1].tobytes()
+        w.session.get.return_value.content = photo
+        w.faces = mock.Mock(enroll=lambda image: (None, [vector(1)], image))
+        w.enroll(7)
+        sent = w.session.post.call_args
+        self.assertTrue(sent.args[0].endswith("/api/ingest/people/enroll/7"))
+        self.assertEqual(128, len(pw.json.loads(sent.kwargs["data"]["embeddings"])[0]))
+        w.faces = mock.Mock(enroll=lambda image: ("no_face", [], None))
+        w.enroll(7)
+        self.assertEqual({"error": "no_face"}, w.session.post.call_args.kwargs["data"])
+        w.session.get.return_value.content = b"bukan gambar"
+        w.enroll(7)
+        self.assertEqual({"error": "bad_photo"}, w.session.post.call_args.kwargs["data"])
 
     def test_failed_upload_keeps_events_and_hours_use_wib(self):
         w = self.worker(lambda: [])

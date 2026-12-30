@@ -3755,6 +3755,16 @@ paths:
       responses:
         "200":
           description: Nama tersimpan
+  /api/cctv/staff:
+    post:
+      summary: Owner mendaftarkan wajah karyawan dari foto (multipart name, role, photo). Dibaca AI di server CCTV.
+      responses:
+        "201":
+          description: Foto diterima, menunggu dibaca
+        "400":
+          description: Nama, bagian, atau foto tidak valid
+        "403":
+          description: Bukan Owner
   /api/cctv/staff/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: integer } }

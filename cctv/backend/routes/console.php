@@ -380,7 +380,7 @@ Artisan::command('cctv:prune-storage {--days= : Umur retensi foto bukti label da
 
     // 4. Calon staf yang tidak diberi nama, dan catatan harian lama
     if (!$dryRun) {
-        \App\Models\StaffProfile::where('status', 'candidate')
+        \App\Models\StaffProfile::where('status', '!=', 'active')
             ->where('created_at', '<', now()->subDays((int) config('cctv.retention_candidate_days', 7)))
             ->get()->each(function ($profile) {
                 \App\Models\PeopleEvent::where('staff_profile_id', $profile->id)->delete();

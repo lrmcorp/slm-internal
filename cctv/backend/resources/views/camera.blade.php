@@ -22,7 +22,7 @@
     <div class="card-header">
         <div>
             <h2>Gambar Terbaru & Video Live</h2>
-            <p>HLS Video Live otomatis dengan fallback frame gambar deteksi</p>
+            <p>Video langsung dari DVR</p>
         </div>
         <span class="badge {{ $camera->status === 'online' ? 'good' : 'bad' }}">
             {{ $camera->status === 'online' ? 'Status: Online' : 'Status: Offline' }}
@@ -35,7 +35,7 @@
     </div>
 
     <div class="notice">
-        <p id="video-status" class="mb-2"><strong>Video Live HLS:</strong> Menggunakan jeda beberapa detik. Bila belum tersedia, gambar terbaru tetap ditampilkan.</p>
+        <p id="video-status" class="mb-2">Menghubungkan ke DVR...</p>
         <p id="live-status" class="mb-0 text-sm text-muted">Gambar diperbarui sekitar setiap 2 detik. Ini adalah gambar cadangan; ID track anonim dapat berubah saat tertutup atau koneksi diulang.</p>
     </div>
 
@@ -341,19 +341,35 @@
 @endif
 
 <script src="/vendor/hls.min.js"></script>
+<script src="/js/realtime.js?v=1"></script>
 <script>
 const player = document.getElementById('live-video');
 const stream = '/cameras/{{ $camera->id }}/live/stream.m3u8';
-if (window.Hls && Hls.isSupported()) {
-    const hls = new Hls();
-    hls.loadSource(stream);
-    hls.attachMedia(player);
-    hls.on(Hls.Events.ERROR, (_, data) => {
-        if (data.fatal) document.getElementById('video-status').textContent = 'Video live belum tersedia atau koneksi terputus. Periksa status kamera.';
-    });
-} else if (player.canPlayType('application/vnd.apple.mpegurl')) {
-    player.src = stream;
+const videoStatus = document.getElementById('video-status');
+function playHls() {
+    if (window.Hls && Hls.isSupported()) {
+        const hls = new Hls();
+        hls.loadSource(stream);
+        hls.attachMedia(player);
+        hls.on(Hls.Events.MANIFEST_PARSED, () => { videoStatus.textContent = 'Video langsung, jeda beberapa detik.'; });
+        hls.on(Hls.Events.ERROR, (_, data) => {
+            if (!data.fatal) return;
+            hls.destroy();
+            videoStatus.textContent = 'Video belum tersedia, dicoba lagi. Kalau terus begini, periksa PC toko.';
+            setTimeout(playLive, 15000);
+        });
+    } else if (player.canPlayType('application/vnd.apple.mpegurl')) {
+        player.src = stream;
+    }
 }
+let liveVideo = null;
+function playLive() {
+    if (!CctvRealtime.supported) return playHls();
+    liveVideo = CctvRealtime.play(player, {{ $camera->id }}, () => setTimeout(playLive, 3000));
+    liveVideo.ready.then(() => { videoStatus.textContent = 'Video langsung dari DVR.'; }).catch(playHls);
+}
+playLive();
+window.addEventListener('pagehide', () => liveVideo?.stop());
 
 const liveImage = document.getElementById('live-image');
 let liveBusy = false;

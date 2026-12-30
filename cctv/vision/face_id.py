@@ -81,9 +81,31 @@ class FaceReader:
         face = max(faces, key=lambda f: f[2] * f[3])
         if face[2] < self.min_width:
             return None
-        embedding = self.recognizer.feature(self.recognizer.alignCrop(crop, face)).flatten().astype(np.float32)
-        embedding /= max(1e-6, float(np.linalg.norm(embedding)))
+        return self._embed(crop, face), self._cut(crop, face), float(face[2])
+
+    def _embed(self, image, face):
+        embedding = self.recognizer.feature(self.recognizer.alignCrop(image, face)).flatten().astype(np.float32)
+        return embedding / max(1e-6, float(np.linalg.norm(embedding)))
+
+    @staticmethod
+    def _cut(image, face):
         x, y, w, h = face[:4]
         pad = 0.35
-        photo = crop[int(max(0, y - h * pad)):int(y + h * (1 + pad)), int(max(0, x - w * pad)):int(x + w * (1 + pad))]
-        return embedding, photo, float(face[2])
+        return image[int(max(0, y - h * pad)):int(y + h * (1 + pad)), int(max(0, x - w * pad)):int(x + w * (1 + pad))]
+
+    def _find(self, image):
+        self.detector.setInputSize((image.shape[1], image.shape[0]))
+        faces = self.detector.detect(image)[1]
+        return [] if faces is None else sorted(faces, key=lambda f: -f[2] * f[3])
+
+    def enroll(self, image) -> tuple[str | None, list, np.ndarray | None]:
+        """Foto unggahan Owner: (alasan gagal, embedding, potongan wajah)."""
+        scale = 640 / max(image.shape[:2])
+        if scale < 1:
+            image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+        faces = [f for f in self._find(image) if f[2] >= 60]
+        if not faces:
+            return "no_face", [], None
+        if len(faces) > 1 and faces[1][2] > 0.5 * faces[0][2]:
+            return "many_faces", [], None
+        return None, [self._embed(image, faces[0])], self._cut(image, faces[0])

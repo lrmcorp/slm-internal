@@ -1,5 +1,27 @@
 (() => {
- const cards=new Map([...document.querySelectorAll('[data-camera-id]')].map(card=>[Number(card.dataset.cameraId),{card,hls:null,retryAt:0,url:null,busy:false}]));
+ const cards=new Map([...document.querySelectorAll('[data-camera-id]')].map(card=>[Number(card.dataset.cameraId),{card,id:Number(card.dataset.cameraId),live:null,fails:0,inView:false,wanted:0,online:false,fresh:false,hls:null,retryAt:0,url:null,busy:false}]));
+ const part=(item,name)=>item.card.querySelector('[data-'+name.replace(/^\S+/,'$&]'));
+ function shown(item,on,text){part(item,'camera-video').hidden=!on;part(item,'camera-placeholder').hidden=on;if(on)part(item,'camera-frame').hidden=true;if(text)part(item,on?'media-summary':'camera-placeholder span').textContent=text;}
+ function halt(item){item.live?.stop();item.live=null;item.hls?.destroy();item.hls=null;const player=part(item,'camera-video');player.pause();player.hidden=true;delete player.dataset.started;}
+ function start(item){
+  if(item.live||item.hls||Date.now()<item.retryAt)return;
+  // Kamera pembaca QR punya cadangan HLS kalau siaran realtime gagal dua kali.
+  if(!window.CctvRealtime?.supported||(item.fails>=2&&item.fresh)){if(item.fresh)video(item,item.id);return;}
+  shown(item,false,'Menghubungkan...');
+  const failed=()=>{item.live=null;item.fails++;item.retryAt=Date.now()+Math.min(30000,3000*item.fails);shown(item,false,'Video belum tersedia, dicoba lagi');};
+  const live=item.live=CctvRealtime.play(part(item,'camera-video'),item.id,()=>{if(item.live===live)failed();});
+  live.ready.then(()=>{if(item.live===live){item.fails=0;shown(item,true,'Video langsung DVR');}}).catch(()=>{if(item.live===live)failed();});
+ }
+ /** Hanya kamera yang terlihat di layar yang diputar, dan jumlahnya dibatasi. Yang diketuk didahulukan. */
+ function arrange(){
+  if(document.hidden)return;
+  const limit=window.CctvRealtime?.limit??3,visible=[...cards.values()].filter(i=>i.online&&i.inView).sort((a,b)=>b.wanted-a.wanted);
+  visible.forEach((item,n)=>{if(n<limit)return;halt(item);shown(item,false,'Ketuk untuk memutar');part(item,'media-summary').textContent='Menunggu giliran';});
+  visible.slice(0,limit).forEach(start);
+  for(const item of cards.values())if((!item.inView||!item.online)&&(item.live||item.hls)){halt(item);shown(item,false,item.online?'Memuat...':'Kamera belum aktif');}
+ }
+ const watcher=new IntersectionObserver(entries=>{for(const entry of entries){const item=cards.get(Number(entry.target.dataset.cameraId));if(item)item.inView=entry.isIntersecting;}arrange();},{threshold:0.25});
+ for(const item of cards.values()){watcher.observe(item.card);part(item,'camera-video').parentElement.addEventListener('click',event=>{if(!item.online||item.live||event.target.closest('button,video'))return;item.wanted=Date.now();item.retryAt=0;arrange();});}
  const feed=document.getElementById('invoice-feed'),time=document.getElementById('dashboard-update-time');
  let polling=false,submitting=false;
  function video(item,id){
@@ -55,12 +77,14 @@
    }
    for(const camera of state.cameras){
     const item=cards.get(camera.id);if(!item)continue;
-    item.card.querySelector('[data-track-summary]').textContent=camera.online&&camera.detector_ready&&camera.fresh?`${camera.people_count} orang · ${camera.objects_count} objek`:(camera.detector_ready?'AI menunggu frame':'Model AI belum aktif');
+    item.card.querySelector('[data-track-summary]').textContent=camera.staff_only?(camera.online?'Dibaca AI laporan staf':'Menunggu gambar'):camera.online&&camera.detector_ready&&camera.fresh?`${camera.people_count} orang · ${camera.objects_count} objek`:(camera.detector_ready?'AI menunggu frame':'Model AI belum aktif');
     const badge=item.card.querySelector('[data-camera-badge]');badge.className='badge badge-dot '+(camera.online?'good':'bad');badge.textContent=camera.online?'Aktif':'Terhenti / belum aktif';
     item.card.querySelector('[data-camera-time]').textContent=camera.last_seen_at?new Date(camera.last_seen_at).toLocaleTimeString('id-ID',{timeZone:'Asia/Jakarta'})+' WIB':'Belum tersambung';
-    if(camera.online&&camera.fresh){video(item,camera.id);void frame(item,camera.id);}
-    else{item.card.querySelector('[data-media-summary]').textContent='Video belum tersedia';item.hls?.destroy();item.hls=null;const player=item.card.querySelector('[data-camera-video]');player.pause();player.hidden=true;delete player.dataset.started;item.card.querySelector('[data-camera-frame]').hidden=true;item.card.querySelector('[data-camera-placeholder]').hidden=false;item.card.querySelector('[data-camera-placeholder] span').textContent=camera.online?'Menunggu gambar terbaru':'Kamera belum aktif';}
+    item.online=camera.online;item.fresh=camera.fresh;
+    if(!camera.online){part(item,'media-summary').textContent='Video belum tersedia';part(item,'camera-frame').hidden=true;shown(item,false,'Kamera belum aktif');}
+    else if(camera.fresh&&item.fails)void frame(item,camera.id);
    }
+   arrange();
   }catch(e){
    if(time)time.textContent='Pembaruan terputus. Data terakhir belum diperbarui.';
    const erpPill=document.getElementById('erp-health-pill'),erpLabel=document.getElementById('erp-health-label');
@@ -103,5 +127,5 @@
  document.querySelectorAll('[data-grid]').forEach(button=>button.addEventListener('click',()=>{document.getElementById('camera-wall').dataset.columns=button.dataset.grid;document.querySelectorAll('[data-grid]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));}));
  document.querySelectorAll('[data-camera-fullscreen]').forEach(button=>button.addEventListener('click',async()=>{const tile=button.closest('[data-camera-id]');try{if(document.fullscreenElement)await document.exitFullscreen();else await tile.requestFullscreen();}catch(e){location.assign('/cameras/'+tile.dataset.cameraId);}}));
  update();setInterval(update,8000);
- window.addEventListener('pagehide',()=>{for(const item of cards.values()){item.hls?.destroy();if(item.url)URL.revokeObjectURL(item.url);}});
+ window.addEventListener('pagehide',()=>{for(const item of cards.values()){item.live?.stop();item.hls?.destroy();if(item.url)URL.revokeObjectURL(item.url);}});
 })();

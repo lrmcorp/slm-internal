@@ -139,6 +139,7 @@ class PeopleReport
         return [
             'last_seen_at' => $worker['at'] ?? null,
             'faces_ready' => (bool) ($worker['faces_ready'] ?? false),
+            'watching' => $worker['watching'] ?? null,
             'cameras' => Camera::orderBy('id')->get()->map(fn (Camera $camera) => [
                 'id' => $camera->id,
                 'name' => $camera->name,

@@ -321,6 +321,8 @@ class PeopleWorker:
         self.stop = threading.Event()
         self.detector = detector or PersonDetector(fast=True)
         self.faces = faces
+        # Model wajah dipakai thread utama (kamera) dan thread jaringan (foto unggahan) bergantian.
+        self.face_lock = threading.Lock()
         self.model_folder = os.getenv("CCTV_FACE_MODEL_DIR", "/var/lib/cctv-faces")
         self.hours = os.getenv("CCTV_PEOPLE_HOURS", "07:00-19:00")
         self.interval = 1 / number("CCTV_PEOPLE_FPS", 0.5, 0.3, 3)
@@ -405,7 +407,8 @@ class PeopleWorker:
         due = [t for t in visible if now - t.last_face_try >= self.face_pause(t)]
         for track in sorted(due, key=lambda t: (not t.maybe, t.staff_id is not None, t.last_face_try))[:2]:
             track.last_face_try = now
-            found = self.faces.read(frame, track.box)
+            with self.face_lock:
+                found = self.faces.read(frame, track.box)
             if found is None:
                 continue
             embedding, photo, width = found
@@ -485,9 +488,35 @@ class PeopleWorker:
         now = time.monotonic()
         reply = self.session.post(f"{self.api}/api/ingest/people/sync", timeout=15, json={
             "active": active, "faces_ready": self.faces is not None, "staff_seen": self.seen_now(),
+            "watching": self.gallery.watching(),
             "cameras": [i for i, feed in self.feeds.items() if now - feed.last_frame < 30]})
         reply.raise_for_status()
-        return reply.json()
+        data = reply.json()
+        for profile_id in data.get("enroll", []) if self.faces else []:
+            try:
+                self.enroll(int(profile_id))
+            except (requests.RequestException, ValueError, cv2.error) as exc:
+                LOG.warning("Foto karyawan belum terbaca: %s", type(exc).__name__)
+        return data
+
+    def enroll(self, profile_id: int):
+        """Baca wajah dari foto yang diunggah Owner, lalu kirim ciri wajahnya."""
+        address = f"{self.api}/api/ingest/people/enroll/{profile_id}"
+        photo = self.session.get(f"{address}/photo", timeout=15)
+        photo.raise_for_status()
+        image = cv2.imdecode(np.frombuffer(photo.content, np.uint8), cv2.IMREAD_COLOR)
+        error, found, cut = "bad_photo", [], None
+        if image is not None:
+            with self.face_lock:
+                error, found, cut = self.faces.enroll(image)
+        if error:
+            reply = self.session.post(address, data={"error": error}, timeout=15)
+        else:
+            jpeg = cv2.imencode(".jpg", cut, [cv2.IMWRITE_JPEG_QUALITY, 88])[1].tobytes()
+            reply = self.session.post(address, timeout=15, files={"photo": ("wajah.jpg", jpeg, "image/jpeg")},
+                                      data={"embeddings": json.dumps([[round(float(v), 5) for v in e] for e in found])})
+        reply.raise_for_status()
+        LOG.info("Foto karyawan dibaca: %s", error or "berhasil")
 
     def submit_photo(self, photo):
         reply = self.session.post(f"{self.api}/api/ingest/people/moments", timeout=15, data={

@@ -301,6 +301,11 @@ class FaceGallery:
         return [f for f in list(self.faces.values()) if f.submitted_id is None and not f.ignored and f.photo
                 and f.count >= 10 and f.last_seen - f.first_seen >= self.stay_seconds]
 
+    def watching(self) -> dict:
+        """Untuk layar Owner: berapa wajah belum bernama yang sedang dipantau, tanpa ciri wajahnya."""
+        faces = [f for f in list(self.faces.values()) if not f.ignored and f.count >= 2]
+        return {"faces": len(faces), "longest_minutes": int(max((f.last_seen - f.first_seen for f in faces), default=0) // 60)}
+
     def long_stay(self, key: str | None, seconds: float) -> bool:
         face = self.faces.get(key or "")
         return bool(face and (face.ignored is False) and face.last_seen - face.first_seen >= seconds)

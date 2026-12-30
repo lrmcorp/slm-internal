@@ -76,6 +76,39 @@ class PeopleReportTest extends TestCase
             ->assertJsonPath('packing_unnamed', ['seen_seconds' => 300, 'idle_seconds' => 200]);
     }
 
+    public function test_employee_is_enrolled_from_a_photo_and_original_photo_is_removed(): void
+    {
+        $enroll = fn (string $name, UploadedFile $photo) => $this->post('/api/v1/slm/people/staff', ['name' => $name, 'role' => 'admin', 'photo' => $photo], $this->slm + ['Accept' => 'application/json']);
+        $png = fn () => UploadedFile::fake()->createWithContent('w.png', base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO8B9ZkAAAAASUVORK5CYII='));
+        $id = $enroll(' Nia ', $png())->assertCreated()->assertJsonPath('staff.name', 'Nia')->assertJsonMissingPath('staff.embeddings')->json('staff.id');
+        $enroll('Nia', UploadedFile::fake()->create('a.pdf', 5))->assertUnprocessable();
+        $original = StaffProfile::find($id)->photo_path;
+
+        $sync = fn () => $this->postJson('/api/ingest/people/sync', ['active' => true, 'faces_ready' => true, 'cameras' => [], 'watching' => ['faces' => 3, 'longest_minutes' => 75]], $this->ingest)->assertOk();
+        $sync()->assertJsonPath('enroll', [$id])->assertJsonCount(0, 'staff');
+        $this->getJson('/api/v1/slm/people/report?from=2026-12-25&to=2026-12-25', $this->slm)->assertJsonPath('system.watching.faces', 3);
+        $this->putJson("/api/v1/slm/people/staff/{$id}", ['name' => 'Nia', 'role' => 'admin'], $this->slm)->assertStatus(409);
+        $this->get("/api/ingest/people/enroll/{$id}/photo", $this->ingest)->assertOk();
+        $this->get("/api/ingest/people/enroll/{$id}/photo", ['Accept' => 'application/json'])->assertUnauthorized();
+
+        $done = fn (int $id) => $this->post("/api/ingest/people/enroll/{$id}", ['embeddings' => json_encode([array_fill(0, 128, 0.08)]), 'photo' => $png()], $this->ingest);
+        $done($id)->assertOk();
+        $done($id)->assertStatus(409);
+        Storage::disk('local')->assertMissing($original);
+        $sync()->assertJsonPath('enroll', [])->assertJsonPath('staff.0.id', $id);
+
+        $again = $enroll('nia', $png())->json('staff.id');
+        $done($again)->assertOk();
+        $this->assertCount(2, StaffProfile::sole()->embeddings);
+
+        $bad = $enroll('Aida', $png())->json('staff.id');
+        $path = StaffProfile::find($bad)->photo_path;
+        $this->post("/api/ingest/people/enroll/{$bad}", ['error' => 'no_face'], $this->ingest)->assertOk();
+        Storage::disk('local')->assertMissing($path);
+        $sync()->assertJsonPath('enroll', [])->assertJsonCount(1, 'staff');
+    }
+
     public function test_same_name_merges_and_delete_removes_face_photo_and_records(): void
     {
         [$first, $second] = [$this->candidate(), $this->candidate()];

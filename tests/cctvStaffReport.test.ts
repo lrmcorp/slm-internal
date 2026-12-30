@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { dailyReportText, durationText, reportRange, setupNotes, type PeopleReport } from "@/lib/cctv/peopleFormat";
+import { dailyReportText, durationText, reportRange, setupNotes, watchingText, type PeopleReport } from "@/lib/cctv/peopleFormat";
 import { activeNavSection, visibleNavSections } from "@/components/layout/navigation";
 
 vi.mock("server-only", () => ({}));
@@ -8,8 +8,9 @@ const push = vi.hoisted(() => ({ sent: [] as any[] }));
 vi.mock("@/lib/auth/session", () => ({ getCurrentUser: vi.fn(async () => user) }));
 vi.mock("@/lib/features", () => ({ cctvEnabledForRequest: vi.fn(async () => true) }));
 vi.mock("@/lib/push/send", () => ({ sendPushToRoles: vi.fn(async (roles: any, payload: any) => { push.sent.push({ roles, payload }); }) }));
+const people = vi.hoisted(() => ({ employees: vi.fn(), users: vi.fn() }));
 const nota = vi.hoisted(() => ({ rows: [] as any[] }));
-vi.mock("@/lib/db/prisma", () => ({ prisma: { salesRecord: { findMany: vi.fn(async () => nota.rows) }, auditLog: { create: vi.fn() }, cctvDetectionLog: { create: vi.fn() } } }));
+vi.mock("@/lib/db/prisma", () => ({ prisma: { employee: { findMany: people.employees }, user: { findMany: people.users }, salesRecord: { findMany: vi.fn(async () => nota.rows) }, auditLog: { create: vi.fn() }, cctvDetectionLog: { create: vi.fn() } } }));
 
 const camera = { id: 1, name: "Camera 14", location: null, watched: true, storefront_zone: true, packing_area: true, path_ready: true, guard_ready: true };
 const report = (over: Partial<PeopleReport> = {}): PeopleReport => ({
@@ -63,6 +64,42 @@ describe("laporan staf CCTV", () => {
     user.id = "unauthenticated";
     expect((await call("DELETE")).status).toBe(401);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("pilihan karyawan dari data MKR tanpa nama ganda, dan tetap jalan kalau gagal dibaca", async () => {
+    const { listStaffNames } = await import("@/lib/cctv/staffNames");
+    people.employees.mockResolvedValueOnce([{ name: "Nia" }, { name: " Budi  Santoso " }]);
+    people.users.mockResolvedValueOnce([{ name: "nia" }, { name: "Aida" }, { name: "" }]);
+    expect(await listStaffNames()).toEqual(["Aida", "Budi Santoso", "Nia"]);
+    expect(people.users.mock.calls[0][0].where).toEqual({ isActive: true, role: { notIn: ["OWNER", "HP_BANK"] } });
+    people.employees.mockRejectedValueOnce(new Error("db"));
+    people.users.mockResolvedValueOnce([]);
+    expect(await listStaffNames()).toEqual([]);
+  });
+
+  it("foto karyawan hanya bisa didaftarkan Owner dan divalidasi", async () => {
+    const { POST } = await import("@/app/api/cctv/staff/route");
+    const post = (fields: Record<string, string | Blob>) => {
+      const body = new FormData();
+      for (const [key, value] of Object.entries(fields)) body.set(key, value as string);
+      return POST(new Request("http://localhost/api/cctv/staff", { method: "POST", body }));
+    };
+    const photo = new Blob(["x"], { type: "image/jpeg" });
+    expect((await post({ name: " Nia ", role: "admin", photo })).status).toBe(201);
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit];
+    expect([url, (init.body as FormData).get("name")]).toEqual(["https://cctv.test/api/v1/slm/people/staff", "Nia"]);
+    for (const bad of [{ name: "", role: "admin", photo }, { name: "Nia", role: "bos", photo }, { name: "Nia", role: "admin" }]) expect((await post(bad as Record<string, string>)).status).toBe(400);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 405 }));
+    expect((await post({ name: "Nia", role: "admin", photo })).status).toBe(502);
+    user.role = "ADMIN";
+    expect((await post({ name: "Nia", role: "admin", photo })).status).toBe(403);
+  });
+
+  it("menjelaskan keadaan AI saat belum ada wajah", () => {
+    const system = report().system;
+    expect(watchingText(report())).toBe("AI membaca 1 kamera. Belum ada wajah yang terlihat lebih dari 2 jam.");
+    expect(watchingText(report({ system: { ...system, watching: { faces: 3, longest_minutes: 75 } } }))).toBe("AI membaca 1 kamera. 3 wajah sedang dipantau, yang terlama sudah 1 jam 15 menit dari 2 jam.");
+    expect(watchingText(report({ system: { ...system, last_seen_at: null } }))).toContain("tidak aktif");
   });
 
   it("menu hanya untuk Owner dan tab yang aktif tidak tertukar", () => {

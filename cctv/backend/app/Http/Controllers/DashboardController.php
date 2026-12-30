@@ -100,6 +100,7 @@ class DashboardController extends Controller {
                 'people_count'=>$camera->detector_ready && $camera->frame_at?->gt(now()->subSeconds(20))
                     ? \App\Models\PresenceTrack::where('camera_id',$camera->id)->where('session_id',$camera->tracking_session)->where('last_seen_at','>=',now()->subSeconds(20))->count() : 0,
                 'objects_count'=>$camera->detector_ready && $camera->frame_at?->gt(now()->subSeconds(20)) ? count($camera->object_tracks ?? []) : 0,
+                'staff_only'=>$camera->last_seen_at === null,
                 'fresh'=>$camera->isFresh()])->all(),
         ]);
 

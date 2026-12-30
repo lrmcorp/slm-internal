@@ -4,11 +4,10 @@ import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
 import { ConfirmationModal } from "@/components/ui/ConfirmationModal";
-import { Input } from "@/components/ui/Input";
-import { Select } from "@/components/ui/Select";
-import { STAFF_ROLES, type StaffProfile } from "@/lib/cctv/peopleFormat";
+import { StaffIdentityFields } from "@/components/cctv/StaffIdentityFields";
+import { ENROLL_TEXT, type EnrollStatus, type StaffProfile } from "@/lib/cctv/peopleFormat";
 
-export function StaffFaceForm({ profile, seenText }: { profile: StaffProfile; seenText: string }) {
+export function StaffFaceForm({ profile, seenText, names }: { profile: StaffProfile; seenText: string; names: string[] }) {
   const router = useRouter();
   const [name, setName] = useState(profile.name ?? "");
   const [role, setRole] = useState<string>(profile.role ?? "");
@@ -17,6 +16,7 @@ export function StaffFaceForm({ profile, seenText }: { profile: StaffProfile; se
   const [message, setMessage] = useState<{ error: boolean; text: string } | null>(null);
   const [photoMissing, setPhotoMissing] = useState(false);
   const isCandidate = profile.status === "candidate";
+  const enrollText: string | undefined = ENROLL_TEXT[profile.status as EnrollStatus];
   const label = profile.name ?? `Wajah ${profile.id}`;
 
   async function send(init: RequestInit, done: string) {
@@ -50,22 +50,12 @@ export function StaffFaceForm({ profile, seenText }: { profile: StaffProfile; se
         <img src={`/api/cctv/staff/${profile.id}/photo`} alt={`Wajah ${label}`} width={80} height={96} loading="lazy" onError={() => setPhotoMissing(true)} className="h-24 w-20 shrink-0 border border-slate-200 object-cover" />
       )}
       <form onSubmit={save} className="grid min-w-0 flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_10rem_auto] sm:items-end">
-        <label className="min-w-0 text-sm font-semibold text-slate-700">
-          Nama
-          <Input className="mt-1 min-h-11" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} required autoComplete="off" />
-        </label>
-        <label className="text-sm font-semibold text-slate-700">
-          Bagian
-          <Select className="mt-1 min-h-11" value={role} onChange={(e) => setRole(e.target.value)} required>
-            <option value="" disabled>Pilih bagian</option>
-            {Object.entries(STAFF_ROLES).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-          </Select>
-        </label>
+        {enrollText ? <p className="self-center font-semibold text-slate-900 sm:col-span-2">{label}</p> : <StaffIdentityFields names={names} name={name} role={role} onName={setName} onRole={setRole} />}
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" disabled={busy} className="h-11">{busy ? "Menyimpan..." : "Simpan"}</Button>
+          {!enrollText && <Button type="submit" disabled={busy} className="h-11">{busy ? "Menyimpan..." : "Simpan"}</Button>}
           <Button type="button" variant="secondary" disabled={busy} className="h-11" onClick={() => setConfirming(true)}>{isCandidate ? "Bukan staf" : "Hapus"}</Button>
         </div>
-        <p role="status" className={`text-sm sm:col-span-3 ${message?.error ? "text-red-700" : "text-slate-600"}`}>{message?.text ?? seenText}</p>
+        <p role="status" className={`text-sm sm:col-span-3 ${message?.error ? "text-red-700" : "text-slate-600"}`}>{message?.text ?? enrollText ?? seenText}</p>
       </form>
       <ConfirmationModal
         isOpen={confirming}

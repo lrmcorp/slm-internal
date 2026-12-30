@@ -15,6 +15,8 @@ Route::prefix('ingest')->middleware('cctv.ingest')->group(function () {
     Route::post('/people/sync', [PeopleController::class, 'sync']);
     Route::post('/people/events', [PeopleController::class, 'events']);
     Route::post('/people/candidates', [PeopleController::class, 'candidate']);
+    Route::get('/people/enroll/{profile}/photo', [PeopleController::class, 'photo']);
+    Route::post('/people/enroll/{profile}', [PeopleController::class, 'enrolled']);
     Route::post('/people/moments', [ShopMomentController::class, 'store']);
     Route::post('/cameras/{camera}/observations', [PresenceController::class, 'ingest']);
     Route::post('/cameras/{camera}/heartbeat', [IngestController::class, 'heartbeat']);
@@ -62,6 +64,7 @@ Route::prefix('v1/slm')->middleware('slm.auth')->group(function () {
     Route::get('/people/moments/{moment}/photo', [ShopMomentController::class, 'photo']);
     Route::delete('/people/moments/{moment}', [ShopMomentController::class, 'destroy']);
     Route::get('/people/staff', [PeopleController::class, 'staff']);
+    Route::post('/people/staff', [PeopleController::class, 'enroll']);
     Route::put('/people/staff/{profile}', [PeopleController::class, 'update']);
     Route::delete('/people/staff/{profile}', [PeopleController::class, 'destroy']);
     Route::get('/people/staff/{profile}/photo', [PeopleController::class, 'photo']);

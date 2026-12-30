@@ -367,6 +367,7 @@
 @push('scripts')
 @if(in_array($current, ['overview', 'cameras', 'labels']))
     <script src="/vendor/hls.min.js"></script>
-    <script src="/js/monitoring.js?v=2" defer></script>
+    <script src="/js/realtime.js?v=1" defer></script>
+    <script src="/js/monitoring.js?v=3" defer></script>
 @endif
 @endpush

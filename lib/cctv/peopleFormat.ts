@@ -1,7 +1,16 @@
 export const STAFF_ROLES = { admin: "Admin", packing: "Packing", other: "Staf lain" } as const;
 export type StaffRole = keyof typeof STAFF_ROLES;
 
-export type StaffProfile = { id: number; name: string | null; role: StaffRole | null; status: "candidate" | "active"; first_seen_at: string | null };
+/** Foto unggahan Owner: menunggu dibaca AI, atau alasan kenapa tidak bisa dipakai. */
+export const ENROLL_TEXT = {
+  enrolling: "Foto sedang dibaca AI, biasanya kurang dari 1 menit di jam kerja CCTV.",
+  no_face: "Wajah tidak ditemukan di foto. Hapus, lalu unggah foto yang lebih dekat dan terang.",
+  many_faces: "Ada lebih dari satu orang di foto. Hapus, lalu unggah foto satu orang saja.",
+  bad_photo: "Foto tidak bisa dibuka. Hapus, lalu unggah foto lain.",
+} as const;
+export type EnrollStatus = keyof typeof ENROLL_TEXT;
+
+export type StaffProfile = { id: number; name: string | null; role: StaffRole | null; status: "candidate" | "active" | EnrollStatus; first_seen_at: string | null };
 
 export type StaffPresence = {
   id: number;
@@ -32,6 +41,8 @@ export type PeopleReport = {
   system: {
     last_seen_at: string | null;
     faces_ready: boolean;
+    /** Tidak ada bila server CCTV belum diperbarui. */
+    watching?: { faces: number; longest_minutes: number } | null;
     cameras: { id: number; name: string; location: string | null; watched: boolean; storefront_zone: boolean; packing_area: boolean; path_ready: boolean; guard_ready: boolean }[];
   };
 };
@@ -78,6 +89,16 @@ export function setupNotes(report: PeopleReport, now = Date.now()): string[] {
   if (cameras.length && !cameras.some((c) => c.path_ready)) notes.push('Batas toko dan jalur pengemasan masih seluruh gambar atau belum disetujui. Barang yang keluar tanpa lewat packing belum bisa terdeteksi.');
   if (cameras.length && !cameras.some((c) => c.guard_ready)) notes.push("Jaga area terlarang belum aktif di kamera mana pun.");
   return notes;
+}
+
+/** Keadaan AI saat belum ada wajah yang menunggu nama. */
+export function watchingText({ system }: PeopleReport, now = Date.now()): string {
+  if (!system.last_seen_at || now - Date.parse(system.last_seen_at) > 15 * 60_000) return "AI sedang tidak aktif, jadi belum ada wajah yang dipantau.";
+  const cameras = system.cameras.filter((c) => c.watched).length;
+  const start = `AI membaca ${cameras} kamera.`;
+  if (!system.watching) return `${start} Belum ada wajah yang terlihat lebih dari 2 jam.`;
+  if (!system.watching.faces) return `${start} Belum ada wajah yang cukup jelas.`;
+  return `${start} ${system.watching.faces} wajah sedang dipantau, yang terlama sudah ${durationText(system.watching.longest_minutes * 60)} dari 2 jam.`;
 }
 
 /** Isi notifikasi laporan CCTV, satu baris per hal. sales null bila nota gagal dibaca. */

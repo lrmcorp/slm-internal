@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AppShell } from "@/components/layout/AppShell";
 import { ShopMomentCard } from "@/components/cctv/ShopMomentCard";
+import { StaffEnrollForm } from "@/components/cctv/StaffEnrollForm";
 import { StaffFaceForm } from "@/components/cctv/StaffFaceForm";
 import { ErrorState } from "@/components/ui/ErrorState";
 import { Input } from "@/components/ui/Input";
@@ -10,9 +11,10 @@ import { PageContainer, PageHeader, Section } from "@/components/ui/Page";
 import { primaryRole } from "@/lib/auth/roles";
 import { getCurrentRole } from "@/lib/auth/session";
 import { getPeopleReport, listShopMoments, listStaffProfiles } from "@/lib/cctv/people";
-import { durationText, reportRange, setupNotes, shiftDate } from "@/lib/cctv/peopleFormat";
+import { durationText, reportRange, setupNotes, shiftDate, watchingText } from "@/lib/cctv/peopleFormat";
 import { MOMENT_TITLES, salesAround, salesPerDay } from "@/lib/cctv/shopMoments";
 import { salesDigest, salesForShopMoments } from "@/lib/cctv/shopSales";
+import { listStaffNames, uniqueNames } from "@/lib/cctv/staffNames";
 import { formatCurrency } from "@/lib/currency";
 import { formatJakartaDate, formatJakartaDateTime, formatJakartaDateTimeCompact, formatJakartaTime, jakartaDateKey } from "@/lib/date/jakarta";
 import { cctvEnabledForRequest } from "@/lib/features";
@@ -54,12 +56,13 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
   const params = await searchParams;
   const today = jakartaDateKey();
   const { from, to } = reportRange(single(params.from), single(params.to), today);
-  const [report, staff, moments, sales, digest] = await Promise.all([getPeopleReport(from, to), listStaffProfiles(), listShopMoments(from, to), salesForShopMoments(from, to), salesDigest(from, to)]);
+  const [report, staff, moments, sales, digest, employees] = await Promise.all([getPeopleReport(from, to), listStaffProfiles(), listShopMoments(from, to), salesForShopMoments(from, to), salesDigest(from, to), listStaffNames()]);
   const notesPerDay = salesPerDay(sales);
   const presets = [["Hari ini", today], ["7 hari", shiftDate(today, -6)], ["30 hari", shiftDate(today, -29)]] as const;
 
   const candidates = staff?.filter((p) => p.status === "candidate") ?? [];
-  const named = staff?.filter((p) => p.status === "active") ?? [];
+  const named = staff?.filter((p) => p.status !== "candidate") ?? [];
+  const names = uniqueNames([...employees, ...named.map((p) => p.name)]);
   const notes = report ? setupNotes(report) : [];
   const presence = report?.presence ?? [];
   const unnamed = report?.packing_unnamed;
@@ -99,13 +102,17 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
               </section>
             )}
 
-            {candidates.length > 0 && (
-              <Section title="Wajah yang perlu diberi nama" description="Orang ini terlihat lebih dari 2 jam. Yang tidak diberi nama dihapus otomatis setelah 7 hari. Kalau orangnya sudah ada di daftar, isi nama yang sama.">
+            <Section title="Wajah yang perlu diberi nama" description="Orang yang terlihat lebih dari 2 jam. Yang tidak diberi nama dihapus otomatis setelah 7 hari. Kalau orangnya sudah ada di daftar, pilih nama yang sama.">
+              {candidates.length ? (
                 <ul className="divide-y divide-slate-100">
-                  {candidates.map((p) => <StaffFaceForm key={p.id} profile={p} seenText={p.first_seen_at ? `Terlihat sejak ${formatJakartaDateTime(p.first_seen_at)}` : ""} />)}
+                  {candidates.map((p) => <StaffFaceForm key={p.id} names={names} profile={p} seenText={p.first_seen_at ? `Terlihat sejak ${formatJakartaDateTime(p.first_seen_at)}` : ""} />)}
                 </ul>
-              </Section>
-            )}
+              ) : <Empty>{watchingText(report)}</Empty>}
+            </Section>
+
+            <Section title="Daftarkan karyawan dari foto" description="Tidak perlu menunggu 2 jam. Minta izin orangnya dulu. Setelah dibaca, foto diganti potongan wajahnya saja.">
+              <StaffEnrollForm names={names} />
+            </Section>
 
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
               <Section title="Customer dilayani per admin" description="Dihitung saat admin berdekatan dengan orang yang bukan staf minimal 15 detik.">
@@ -164,8 +171,8 @@ export default async function CctvStaffReportPage({ searchParams }: Props) {
 
             <Section title="Daftar staf" description="Menghapus staf juga menghapus wajah dan catatannya.">
               {named.length ? (
-                <ul className="divide-y divide-slate-100">{named.map((p) => <StaffFaceForm key={`${p.id}-${p.name}-${p.role}`} profile={p} seenText="" />)}</ul>
-              ) : <Empty>Belum ada staf. Wajah muncul di halaman ini setelah orangnya terlihat lebih dari 2 jam.</Empty>}
+                <ul className="divide-y divide-slate-100">{named.map((p) => <StaffFaceForm key={`${p.id}-${p.name}-${p.role}-${p.status}`} names={names} profile={p} seenText="" />)}</ul>
+              ) : <Empty>Belum ada staf. Daftarkan dari foto, atau beri nama wajah yang muncul di halaman ini.</Empty>}
             </Section>
           </div>
         )}

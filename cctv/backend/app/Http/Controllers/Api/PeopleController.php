@@ -22,18 +22,55 @@ class PeopleController extends Controller
     {
         $data = $request->validate(['active' => 'required|boolean', 'faces_ready' => 'required|boolean',
             'cameras' => 'present|array|max:32', 'cameras.*' => 'integer',
+            'watching' => 'sometimes|array', 'watching.faces' => 'required_with:watching|integer|min:0', 'watching.longest_minutes' => 'required_with:watching|integer|min:0',
             'staff_seen' => 'sometimes|array|max:200', 'staff_seen.*.staff_id' => 'required|integer',
             'staff_seen.*.camera_id' => 'required|integer', 'staff_seen.*.at' => 'required|date']);
         Cache::put(PeopleReport::WORKER_CACHE_KEY, ['at' => now()->toIso8601String(),
             'faces_ready' => $data['faces_ready'], 'cameras' => array_map('intval', $data['cameras']),
-            'staff_seen' => $data['staff_seen'] ?? []], now()->addDay());
+            'watching' => $data['watching'] ?? null, 'staff_seen' => $data['staff_seen'] ?? []], now()->addDay());
         // Kanal tambahan tidak punya heartbeat sendiri; last_seen_at dibiarkan kosong supaya tidak ikut alarm "kamera offline".
         Camera::whereNull('last_seen_at')->whereIn('id', $data['cameras'])->update(['frame_at' => now()]);
 
         return response()->json([
-            'staff' => StaffProfile::all()->map(fn ($p) => ['id' => $p->id, 'role' => $p->role, 'embeddings' => $p->embeddings]),
+            'staff' => StaffProfile::ready()->get()->map(fn ($p) => ['id' => $p->id, 'role' => $p->role, 'embeddings' => $p->embeddings]),
             'cameras' => Camera::orderBy('id')->get(['id', 'stream_env_key', 'zones']),
+            'enroll' => StaffProfile::where('status', StaffProfile::ENROLLING)->orderBy('id')->limit(5)->pluck('id'),
         ]);
+    }
+
+    /** Owner mendaftarkan wajah karyawan dari foto. AI membacanya di sinkron berikutnya. */
+    public function enroll(Request $request)
+    {
+        $request->merge(['name' => trim((string) $request->input('name'))]);
+        $data = $request->validate($this->identityRules() + ['photo' => 'required|image|mimes:jpeg,png,webp|max:4096']);
+        $profile = StaffProfile::create(['name' => $data['name'], 'role' => $data['role'], 'status' => StaffProfile::ENROLLING, 'embeddings' => [],
+            'photo_path' => $request->file('photo')->store('cctv/staff', 'local')]);
+
+        return response()->json(['staff' => $profile], 201);
+    }
+
+    /** Hasil baca AI. Foto asli diganti potongan wajahnya, atau dihapus kalau tidak bisa dipakai. */
+    public function enrolled(Request $request, StaffProfile $profile)
+    {
+        $request->merge(['embeddings' => json_decode((string) $request->input('embeddings', '[]'), true)]);
+        $data = $request->validate(['error' => ['nullable', Rule::in(StaffProfile::ENROLL_ERRORS)], 'photo' => 'required_without:error|image|max:1024',
+            'embeddings' => 'required_without:error|array|max:8', 'embeddings.*' => 'required|array|size:128', 'embeddings.*.*' => 'required|numeric|between:-1,1']);
+        abort_unless($profile->status === StaffProfile::ENROLLING, 409);
+        $original = $profile->photo_path;
+        if (isset($data['error'])) {
+            $profile->update(['status' => $data['error'], 'photo_path' => null]);
+        } else {
+            $profile->update(['embeddings' => $data['embeddings'], 'photo_path' => $request->file('photo')->store('cctv/staff', 'local')]);
+            $this->assign($profile, ['name' => $profile->name, 'role' => $profile->role]);
+        }
+        Storage::disk('local')->delete((string) $original);
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function identityRules(): array
+    {
+        return ['name' => 'required|string|max:80', 'role' => ['required', Rule::in(StaffProfile::ROLES)]];
     }
 
     public function events(Request $request)
@@ -114,20 +151,28 @@ class PeopleController extends Controller
     public function update(Request $request, StaffProfile $profile)
     {
         $request->merge(['name' => trim((string) $request->input('name'))]);
-        $data = $request->validate(['name' => 'required|string|max:80', 'role' => ['required', Rule::in(StaffProfile::ROLES)]]);
+        $data = $request->validate($this->identityRules());
+        abort_unless(in_array($profile->status, ['candidate', 'active'], true), 409, 'Wajah ini belum terbaca.');
+        [$staff, $merged] = $this->assign($profile, $data);
+
+        return response()->json(['staff' => $staff, 'merged' => $merged]);
+    }
+
+    private function assign(StaffProfile $profile, array $data): array
+    {
         $same = StaffProfile::where('status', 'active')->where('id', '!=', $profile->id)
             ->whereRaw('lower(name) = ?', [mb_strtolower($data['name'])])->first();
 
         return DB::transaction(function () use ($profile, $data, $same) {
             if (!$same) {
                 $profile->update($data + ['status' => 'active']);
-                return response()->json(['staff' => $profile, 'merged' => false]);
+                return [$profile, false];
             }
             $same->update(['role' => $data['role'],
                 'embeddings' => array_slice(array_merge($same->embeddings, $profile->embeddings), -StaffProfile::MAX_EMBEDDINGS)]);
             PeopleEvent::where('staff_profile_id', $profile->id)->update(['staff_profile_id' => $same->id]);
             $profile->delete();
-            return response()->json(['staff' => $same, 'merged' => true]);
+            return [$same, true];
         });
     }
 
