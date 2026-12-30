@@ -17,7 +17,7 @@ export function isAllowedBankPackage(packageName: string) {
 const SENSITIVE = /\b(otp|pin|password|kata ?sandi)\b|kode (verifikasi|otp|aktivasi|rahasia|keamanan)|jangan (berikan|bagikan|sebarkan)/i;
 /** Atas permintaan pemilik: yang dihitung uang masuk hanya notifikasi dengan kata "pemasukan". */
 const INCOMING = /\bpemasukan\b/i;
-const OUTGOING = /\b(keluar|debit|tarik tunai|top ?up|purchase|pembelian|dibayar|berhasil (transfer|dikirim|membayar)|transfer berhasil)\b/i;
+const OUTGOING = /\b(pengeluaran|keluar|debit|tarik tunai|top ?up|purchase|pembelian|dibayar|berhasil (transfer|dikirim|membayar)|transfer berhasil)\b/i;
 const CLEARLY_OUT = /\b(keluar|debit|tarik tunai)\b/i;
 
 export type ParsedBankNotification = {

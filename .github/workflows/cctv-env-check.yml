@@ -74,6 +74,11 @@ jobs:
           echo "== people: batas container dan log terakhir (tanpa nama)"
           docker inspect -f 'NanoCpus={{.HostConfig.NanoCpus}} Memory={{.HostConfig.Memory}}' cctvslm-people-1 2>/dev/null || echo "container people tidak ada"
           docker logs --since 30m cctvslm-people-1 2>&1 | grep -viE "rtsp://|token|password" | tail -15 || true
+          echo "== Fitur nama karyawan (jumlah saja, tanpa nama)"
+          docker inspect -f 'people menyala sejak {{.State.StartedAt}} UTC, restart {{.RestartCount}}' cctvslm-people-1 2>/dev/null || true
+          docker logs --since 48h cctvslm-people-1 2>&1 | grep -E "Pengenalan wajah aktif|Calon staf" | cut -c1-120 | tail -6 || true
+          docker exec cctvslm-web-1 php -r '$db = new PDO("sqlite:/app/database/database.sqlite"); foreach ($db->query("select status, count(*) n from staff_profiles group by status") as $r) echo "profil {$r[0]}: {$r[1]}\n"; foreach ($db->query("select date(started_at, \"+7 hours\") d, type, count(*) n, sum(verified) v, max(seconds) s from people_events where started_at > datetime(\"now\", \"-3 days\") group by d, type order by d") as $r) echo "kejadian {$r[0]} {$r[1]}: {$r[2]}, wajah jelas {$r[3]}, terlama {$r[4]} detik\n";' 2>&1 | head -20 || true
+          grep -E '^(export )?(CCTV_CHANNELS|CCTV_STAFF_STAY_MINUTES|CCTV_FACE_MIN_WIDTH)=' /opt/slm/cctv/.env || true
           echo "== Scan QR: ringkasan 5 menit terakhir dan jumlah invoice terbaca 24 jam (tanpa isi label)"
           docker logs --since 30m cctvslm-vision-1 2>&1 | grep "\[QR 5 menit\]" | tail -6 | cut -c1-200 || true
           echo "invoice terbaca 24 jam: $(docker logs --since 24h cctvslm-vision-1 2>&1 | grep -c 'QR Code invoice SLM terbaca' || true)"
