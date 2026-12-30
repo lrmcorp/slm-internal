@@ -97,11 +97,13 @@ jobs:
           echo "== MKR: HP notifikasi bank (jam saja, tanpa nominal atau isi)"
           docker exec -i slm-postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -F " | "' <<'SQL' 2>&1 | tail -30 || true
           SELECT 'HP aktif', d."revokedAt" IS NULL, to_char(d."lastSeenAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI') FROM "BankNotificationDevice" d ORDER BY d."createdAt";
+          SELECT 'jumlah per aplikasi', n."packageName", count(*), to_char(max(n."postedAt") AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI') FROM "BankNotification" n GROUP BY n."packageName";
           SELECT 'notif tersimpan', n.status, 'masuk HP ' || to_char(n."postedAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI'), 'sampai server ' || to_char(n."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'Asia/Jakarta', 'MM-DD HH24:MI'), 'nota bernominal sama 3 hari: ' || (SELECT count(*) FROM "SalesRecord" r WHERE r.total = n.amount AND r."approvalStatus" NOT IN ('cancelled','rejected') AND r."createdAt" > n."postedAt" - interval '3 days') FROM "BankNotification" n WHERE n."createdAt" > now() - interval '2 days' ORDER BY n."createdAt" DESC LIMIT 20;
           SQL
           echo "== Akses ke alamat notifikasi bank 2 hari (jam | status, tanpa IP)"
           for f in /var/log/nginx/access.log.1 /var/log/nginx/access.log; do [ -f "$f" ] && grep -h "bank-notifications/ingest" "$f"; done 2>/dev/null | awk '{ for (i=1;i<=NF;i++) if ($i ~ /^"(GET|POST)$/) { print $4, $i, $(i+1), $(i+3) } }' | sed 's/\[//' | tail -15 || true
-          ls /var/log/nginx 2>/dev/null | head -5 || true
+          echo "== Alasan tiap kiriman HP bank (UTC, tanpa isi atau nominal)"
+          docker ps --format '{{.Names}}' | grep -E '^slm-' | while read -r c; do docker logs -t --since 24h "$c" 2>&1 | grep -F '[notif-bank]' | sed -E 's/^([0-9-]+)T([0-9:]{8})[^ ]*/\1 \2/' | tail -40; done || true
           echo "== Diagnosa sinkron people (status HTTP dan pesan singkat)"
           docker exec cctvslm-people-1 python -c '
           import os, requests
